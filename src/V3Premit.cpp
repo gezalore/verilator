@@ -60,7 +60,6 @@ class PremitVisitor final : public VNVisitor {
         if (!m_stmtp) return;  // Not under a statement
         if (nodep->user1SetOnce()) return;  // Already processed
         if (!nodep->isWide()) return;  // Not wide
-        if (nodep->isString()) return;
         if (m_assignLhs) return;  // This is an lvalue!
         // UASSERT_OBJ(!VN_IS(nodep->firstAbovep(), ArraySel), nodep, "Should have been ignored");
         createTemp(nodep);

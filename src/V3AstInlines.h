@@ -33,6 +33,17 @@ bool AstNode::width1() const {  // V3Const uses to know it can optimize
 int AstNode::widthInstrs() const {
     return (!dtypep() ? 1 : (dtypep()->isWide() ? dtypep()->widthWords() : 1));
 }
+bool AstNode::isWide() const VL_MT_STABLE {
+    if (isClassHandleValue()) return false;
+    if (isString()) return false;
+    if (isEvent()) return false;
+    if (isDouble()) return false;
+    if (isCHandle()) return false;
+    AstBasicDType* const basicp = dtypep()->skipRefp()->basicp();
+    if (basicp && basicp->isOpaque()) return false;
+    if (VN_IS(dtypep()->skipRefp(), VoidDType)) return false;
+    return true;
+}
 bool AstNode::isCHandle() const VL_MT_STABLE {
     return dtypep() && dtypep()->basicp() && dtypep()->basicp()->isCHandle();
 }
