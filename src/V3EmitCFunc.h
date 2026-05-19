@@ -607,8 +607,10 @@ public:
             puts(", ");
             puts(cvtToStr(castp->dstElementBits()));
         } else if (nodep->isWide() && VN_IS(nodep->lhsp(), VarRef)  //
+                   && !VN_IS(nodep->rhsp(), CCall)  //
                    && !VN_IS(nodep->rhsp(), CExpr)  //
                    && !VN_IS(nodep->rhsp(), CMethodHard)  //
+                   && !VN_IS(nodep->rhsp(), FOpen)  //
                    // Although not here currently, note putting !VN_IS(Const) works,
                    // and means using '=' and bypasses using emitConstantW.
                    // Whuch we don't want to do as slows compiler down.
@@ -1013,7 +1015,7 @@ public:
         iterateConst(nodep->filenamep());
         putbs(", ");
         iterateConst(nodep->modep());
-        puts(");\n");
+        puts(")");
     }
     void visit(AstFOpenMcd* nodep) override {
         putns(nodep, "VL_FOPEN_MCD_N(");
@@ -1202,7 +1204,9 @@ public:
         // Special case when the AstLoopTest is first for output readability
         if (AstLoopTest* const testp = VN_CAST(nodep->stmtsp(), LoopTest)) {
             putns(nodep, "while (");
+            puts("static_cast<bool>(");
             iterateConst(testp->condp());
+            puts(")");
             puts(") {\n");
             iterateAndNextConstNull(testp->nextp());
             puts("}\n");
@@ -1215,7 +1219,9 @@ public:
                 putns(nodep, "do {\n");
                 for (AstNode* p = nodep->stmtsp(); p != lastp; p = p->nextp()) iterateConst(p);
                 puts("} while (");
+                puts("static_cast<bool>(");
                 iterateConst(testp->condp());
+                puts(")");
                 puts(");\n");
                 return;
             }
@@ -1227,7 +1233,7 @@ public:
     }
     void visit(AstLoopTest* nodep) override {
         VL_RESTORER(m_createdScopeHash);
-        putns(nodep, "if (!(");
+        putns(nodep, "if (!static_cast<bool>(");
         iterateAndNextConstNull(nodep->condp());
         puts(")) break;\n");
     }
@@ -1243,7 +1249,9 @@ public:
             puts(nodep->branchPred().ascii());
             puts("((");  // Two parens, so that VL_UNLIKELY((class<foo,bar>)) works
         }
+        puts("static_cast<bool>(");
         iterateAndNextConstNull(nodep->condp());
+        puts(")");
         if (!nodep->branchPred().unknown()) puts("))");
         puts(") {\n");
         {
@@ -1507,13 +1515,13 @@ public:
             = VN_CAST(nodep->dtypep()->skipRefp(), ClassRefDType)) {
             putns(nodep, "(" + classDtypep->cType("", false, false) + ")(");
         } else if (nodep->size() <= VL_BYTESIZE) {
-            putns(nodep, "(CData)(");
+            putns(nodep, "(");
         } else if (nodep->size() <= VL_SHORTSIZE) {
-            putns(nodep, "(SData)(");
+            putns(nodep, "(");
         } else if (nodep->size() <= VL_IDATASIZE) {
-            putns(nodep, "(IData)(");
+            putns(nodep, "(");
         } else {
-            putns(nodep, "(QData)(");
+            putns(nodep, "(");
         }
         iterateAndNextConstNull(nodep->lhsp());
         puts(")");
@@ -1677,7 +1685,7 @@ public:
         puts(funcNameProtect(funcp));
     }
     void visit(AstConst* nodep) override {  //
-        if (m_wideTempRefp && nodep->isWide()) {
+        if (m_wideTempRefp && !nodep->isString()) {
             UASSERT_OBJ(m_wideTempRefp, nodep, "Wide Constant w/ no temp");
             emitConstantW(nodep, m_wideTempRefp);
             m_wideTempRefp = nullptr;  // We used it, fail if set it a second time

@@ -894,7 +894,9 @@ std::string _vl_vsformat_time(std::string& tmp, T ld, int timeunit, bool left,
         const WDataInP frac = VL_MODDIV_WWW(b, tmp1, shifted, fracDigitsPow10);
         const WDataInP max64Bit
             = VL_EXTEND_WQ(b, 0, tmp2, std::numeric_limits<uint64_t>::max());  // breaks shifted
-        if (VL_GT_W(w, integer, max64Bit)) {
+        VlWide<1> cond1;
+        VL_GT_W(w, cond1, integer, max64Bit);
+        if (cond1[0]) {
             WDataOutP v = VL_ASSIGN_W(b, tmp3, integer);  // breaks fracDigitsPow10
             VlWide<w> zero;
             VlWide<w> ten;
@@ -903,13 +905,16 @@ std::string _vl_vsformat_time(std::string& tmp, T ld, int timeunit, bool left,
             char buf[128];  // 128B is obviously long enough to represent 128bit integer in decimal
             char* ptr = buf + sizeof(buf) - 1;
             *ptr = '\0';
-            while (VL_GT_W(w, v, zero)) {
+            VlWide<1> cond2;
+            VL_GT_W(w, cond2, v, zero);
+            while (cond2[0]) {
                 --ptr;
                 const WDataInP mod = VL_MODDIV_WWW(b, tmp2, v, ten);  // breaks max64Bit
                 *ptr = "0123456789"[VL_SET_QW(mod)];
                 VlWide<w> divided;
                 VL_DIV_WWW(b, divided, v, ten);
                 VL_ASSIGN_W(b, v, divided);
+                VL_GT_W(w, cond2, v, zero);
             }
             if (!fracDigits) {
                 digits = _vl_snprintf_string(tmp, "%s%s", ptr, suffix.c_str());
@@ -1102,7 +1107,7 @@ void _vl_vsformat(std::string& output, const std::string& format, int argc,
                 if (fmt != 'p' && fmt != 'x') fmt = 's';  // Override
             } else {  // Numeric
                 lbits = va_arg(ap, int);
-                if (lbits <= VL_QUADSIZE) {
+                if (false && lbits <= VL_QUADSIZE) {
                     ld = VL_VA_ARG_Q_(ap, lbits);
                     strwide.resize(2);
                     VL_SET_WQ(strwide, ld);
@@ -1186,7 +1191,7 @@ void _vl_vsformat(std::string& output, const std::string& format, int argc,
                 int digits = 0;
                 std::string append;
                 if (formatAttr == VL_VFORMATATTR_SIGNED) {
-                    if (lbits <= VL_QUADSIZE) {
+                    if (false && lbits <= VL_QUADSIZE) {
                         digits = _vl_snprintf_string(
                             t_tmp, "%" PRId64,
                             static_cast<int64_t>(VL_EXTENDS_QQ(lbits, lbits, ld)));
@@ -1202,7 +1207,7 @@ void _vl_vsformat(std::string& output, const std::string& format, int argc,
                         digits = static_cast<int>(append.length());
                     }
                 } else {  // Unsigned decimal
-                    if (lbits <= VL_QUADSIZE) {
+                    if (false && lbits <= VL_QUADSIZE) {
                         digits = _vl_snprintf_string(t_tmp, "%" PRIu64, ld);
                         append = t_tmp;
                     } else {
@@ -1546,7 +1551,8 @@ IData _vl_vsscanf(FILE* fp,  // If a fscanf
 
                 VlWide<VL_WQ_WORDS_E> qowp;
                 VL_SET_WQ(qowp, 0ULL);
-                WDataOutP owp = (obits <= 64) ? qowp : static_cast<WDataOutP>(thingp);
+                WDataOutP owp
+                    = false && (obits <= VL_QUADSIZE) ? qowp : static_cast<WDataOutP>(thingp);
 
                 for (int i = 0; i < VL_WORDS_I(obits); ++i) owp[i] = 0;
                 t_tmp.clear();
@@ -1690,18 +1696,18 @@ IData _vl_vsscanf(FILE* fp,  // If a fscanf
                 } else if (formatAttr == VL_VFORMATATTR_STRING) {
                     std::string* const p = static_cast<std::string*>(thingp);
                     *p = t_tmp;
-                } else if (obits <= VL_BYTESIZE) {
-                    CData* const p = static_cast<CData*>(thingp);
-                    *p = VL_CLEAN_II(obits, obits, owp[0]);
-                } else if (obits <= VL_SHORTSIZE) {
-                    SData* const p = static_cast<SData*>(thingp);
-                    *p = VL_CLEAN_II(obits, obits, owp[0]);
-                } else if (obits <= VL_IDATASIZE) {
-                    IData* const p = static_cast<IData*>(thingp);
-                    *p = VL_CLEAN_II(obits, obits, owp[0]);
-                } else if (obits <= VL_QUADSIZE) {
-                    QData* const p = static_cast<QData*>(thingp);
-                    *p = VL_CLEAN_QQ(obits, obits, VL_SET_QW(owp));
+                    // } else if (obits <= VL_BYTESIZE) {
+                    //     CData* const p = static_cast<CData*>(thingp);
+                    //     *p = VL_CLEAN_II(obits, obits, owp[0]);
+                    // } else if (obits <= VL_SHORTSIZE) {
+                    //     SData* const p = static_cast<SData*>(thingp);
+                    //     *p = VL_CLEAN_II(obits, obits, owp[0]);
+                    // } else if (obits <= VL_IDATASIZE) {
+                    //     IData* const p = static_cast<IData*>(thingp);
+                    //     *p = VL_CLEAN_II(obits, obits, owp[0]);
+                    // } else if (obits <= VL_QUADSIZE) {
+                    //     QData* const p = static_cast<QData*>(thingp);
+                    //     *p = VL_CLEAN_QQ(obits, obits, VL_SET_QW(owp));
                 } else {
                     _vl_clean_inplace_w(obits, owp);
                 }
@@ -1805,8 +1811,10 @@ IData VL_FERROR_IW(IData fpi, int obits, WDataOutP outwp) VL_MT_SAFE {
     return ret;
 }
 
-IData VL_FOPEN_NN(const std::string& filename, const std::string& mode) {
-    return Verilated::threadContextp()->impp()->fdNew(filename.c_str(), mode.c_str());
+VlWide<1> VL_FOPEN_NN(const std::string& filename, const std::string& mode) {
+    VlWide<1> ret;
+    ret[0] = Verilated::threadContextp()->impp()->fdNew(filename.c_str(), mode.c_str());
+    return ret;
 }
 IData VL_FOPEN_MCD_N(const std::string& filename) VL_MT_SAFE {
     return Verilated::threadContextp()->impp()->fdNewMcd(filename.c_str());
@@ -1910,7 +1918,7 @@ void VL_WRITEF_NX(const std::string& format, int argc, ...) VL_MT_SAFE {
     VL_PRINTF_MT("%s", t_output.c_str());
 }
 
-void VL_FWRITEF_NX(IData fpi, const std::string& format, int argc, ...) VL_MT_SAFE {
+void VL_FWRITEF_NX(WDataInP fpi, const std::string& format, int argc, ...) VL_MT_SAFE {
     // While threadsafe, each thread can only access different file handles
     static thread_local std::string t_output;  // static only for speed
     t_output = "";
@@ -1920,7 +1928,7 @@ void VL_FWRITEF_NX(IData fpi, const std::string& format, int argc, ...) VL_MT_SA
     _vl_vsformat(t_output, format, argc, ap);
     va_end(ap);
 
-    Verilated::threadContextp()->impp()->fdWrite(fpi, t_output);
+    Verilated::threadContextp()->impp()->fdWrite(fpi[0], t_output);
 }
 
 IData VL_FSCANF_INX(IData fpi, const std::string& format, int argc, ...) VL_MT_SAFE {

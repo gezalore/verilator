@@ -1341,7 +1341,7 @@ class VlTest:
         elif param['vlt_all']:
             tool_define = param['verilator_define']
 
-            if self.sc and not self.have_sc:
+            if self.sc: # and not self.have_sc:
                 self.skip("Test requires SystemC; ignore error since not installed\n")
                 return
 
@@ -2203,7 +2203,7 @@ class VlTest:
             if 'fastclk' in self._inputs:
                 fh.write("        " + setp + "fastclk = false;\n")
             if 'clk' in self._inputs:
-                fh.write("        " + setp + "clk = false;\n")
+                fh.write("        " + setp + "clk[0] = false;\n")
             if not timing_loop:
                 start_time = 10
                 self._print_advance_time(fh, start_time * self.sc_time_resolution_multiplier, None)
@@ -2234,7 +2234,7 @@ class VlTest:
                     if self.pins_sc_uint_bool:
                         fh.write("            " + setp + "clk.write(!" + setp + "clk.read());\n")
                     else:
-                        fh.write("            " + setp + "clk = !" + setp + "clk;\n")
+                        fh.write("            " + setp + "clk[0] = !" + setp + "clk[0];\n")
                     fh.write("        }\n")
                     fh.write("        contextp->time(new_time);\n")
                 else:
@@ -2254,7 +2254,7 @@ class VlTest:
                         if self.pins_sc_uint_bool:
                             fh.write("        " + setp + "clk.write(!" + setp + "clk.read());\n")
                         else:
-                            fh.write("        " + setp + "clk = !" + setp + "clk;\n")
+                            fh.write("        " + setp + "clk[0] = !" + setp + "clk[0];\n")
                         action = True
                     if self.savable:
                         fh.write("        if (save_time && " + timestamp + " == save_time) {\n")

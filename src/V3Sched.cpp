@@ -176,7 +176,7 @@ EvalLoop createEvalLoop(
         if (extraWorkp) phaseFuncp->addStmtsp(extraWorkp);
 
         // The function returns ture iff it did run work
-        phaseFuncp->rtnType("bool");
+        phaseFuncp->rtnType("VlWide<1>");
         AstNodeExpr* const retp
             = phaseWorkp || extraWorkp
                   ? static_cast<AstNodeExpr*>(new AstVarRef{flp, executeFlagp, VAccess::READ})

@@ -161,7 +161,7 @@ AstCFunc* TriggerKit::createAnySetFunc(AstUnpackArrayDType* const dtypep) const 
     name += dtypep == m_trigVecDTypep ? "" : "_ext";
     AstCFunc* const funcp = util::makeSubFunction(netlistp, name, m_slow);
     funcp->isStatic(true);
-    funcp->rtnType("bool");
+    funcp->rtnType("VlWide<1>");
 
     // Add argument
     AstVarScope* const iVscp = newArgument(funcp, dtypep, "in", VDirection::CONSTREF);

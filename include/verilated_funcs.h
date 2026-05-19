@@ -151,7 +151,7 @@ extern IData VL_FREAD_I(int width, int array_lsb, int array_size, void* memp, ID
                         IData start, IData count) VL_MT_SAFE;
 
 extern void VL_WRITEF_NX(const std::string& format, int argc, ...) VL_MT_SAFE;
-extern void VL_FWRITEF_NX(IData fpi, const std::string& format, int argc, ...) VL_MT_SAFE;
+extern void VL_FWRITEF_NX(WDataInP fpi, const std::string& format, int argc, ...) VL_MT_SAFE;
 
 extern IData VL_FSCANF_INX(IData fpi, const std::string& format, int argc, ...) VL_MT_SAFE;
 extern IData VL_SSCANF_IINX(int lbits, IData ld, const std::string& format, int argc,
@@ -665,10 +665,10 @@ static inline IData VL_REDAND_IW(int lbits, WDataInP const lwp) VL_PURE {
 // EMIT_RULE: VL_REDOR:  oclean=clean; lclean==clean; obits=1;
 #define VL_REDOR_I(lhs) ((lhs) != 0)
 #define VL_REDOR_Q(lhs) ((lhs) != 0)
-static inline IData VL_REDOR_W(int words, WDataInP const lwp) VL_PURE {
+static inline void VL_REDOR_W(int words, WDataOutP owp, WDataInP const lwp) VL_PURE {
     EData equal = 0;
     for (int i = 0; i < words; ++i) equal |= lwp[i];
-    return (equal != 0);
+    owp[0] = (equal != 0);
 }
 
 // EMIT_RULE: VL_REDXOR:  oclean=dirty; obits=1;
@@ -732,10 +732,10 @@ static inline IData VL_REDXOR_64(QData r) VL_PURE {
     return static_cast<IData>(r);
 #endif
 }
-static inline IData VL_REDXOR_W(int words, WDataInP const lwp) VL_PURE {
+static void VL_REDXOR_W(int words, WDataOutP owp, WDataInP const lwp) VL_PURE {
     EData r = lwp[0];
     for (int i = 1; i < words; ++i) r ^= lwp[i];
-    return VL_REDXOR_32(r);
+    owp[0] = VL_REDXOR_32(r);
 }
 
 // EMIT_RULE: VL_COUNTONES_II:  oclean = false; lhs clean
@@ -894,6 +894,18 @@ static inline WDataOutP VL_NOT_W(int words, WDataOutP owp, WDataInP const lwp) V
     return owp;
 }
 
+static inline void VL_LOGAND_WWW(int a, int b, int c, WDataOutP owp, WDataInP const lwp,
+                                 WDataInP const rwp) VL_MT_SAFE {
+    assert(a == 1 && b == 1 && c == 1);
+    owp[0] = static_cast<bool>(*lwp) && static_cast<bool>(*rwp);
+}
+
+static inline void VL_LOGOR_WWW(int a, int b, int c, WDataOutP owp, WDataInP const lwp,
+                                WDataInP const rwp) VL_MT_SAFE {
+    assert(a == 1 && b == 1 && c == 1);
+    owp[0] = static_cast<bool>(*lwp) || static_cast<bool>(*rwp);
+}
+
 //=========================================================================
 // Logical comparisons
 
@@ -903,17 +915,25 @@ static inline WDataOutP VL_NOT_W(int words, WDataOutP owp, WDataInP const lwp) V
 // EMIT_RULE: VL_GT:  oclean=clean; lclean==clean; rclean==clean; obits=1; lbits==rbits;
 // EMIT_RULE: VL_GTE: oclean=clean; lclean==clean; rclean==clean; obits=1; lbits==rbits;
 // EMIT_RULE: VL_LTE: oclean=clean; lclean==clean; rclean==clean; obits=1; lbits==rbits;
-#define VL_NEQ_W(words, lwp, rwp) (!VL_EQ_W(words, lwp, rwp))
-#define VL_LT_W(words, lwp, rwp) (_vl_cmp_w(words, lwp, rwp) < 0)
-#define VL_LTE_W(words, lwp, rwp) (_vl_cmp_w(words, lwp, rwp) <= 0)
-#define VL_GT_W(words, lwp, rwp) (_vl_cmp_w(words, lwp, rwp) > 0)
-#define VL_GTE_W(words, lwp, rwp) (_vl_cmp_w(words, lwp, rwp) >= 0)
+// #define VL_NEQ_W(owords, words, nwp, lwp, rwp) (!VL_EQ_W(words, lwp, rwp))
+#define VL_LT_W(words, owp, lwp, rwp) (owp[0] = _vl_cmp_w(words, lwp, rwp) < 0)
+#define VL_LTE_W(words, owp, lwp, rwp) (owp[0] = _vl_cmp_w(words, lwp, rwp) <= 0)
+#define VL_GT_W(words, owp, lwp, rwp) (owp[0] = _vl_cmp_w(words, lwp, rwp) > 0)
+#define VL_GTE_W(words, owp, lwp, rwp) (owp[0] = _vl_cmp_w(words, lwp, rwp) >= 0)
 
 // Output clean, <lhs> AND <rhs> MUST BE CLEAN
-static inline IData VL_EQ_W(int words, WDataInP const lwp, WDataInP const rwp) VL_PURE {
+static inline void VL_EQ_W(int words, WDataOutP owp, WDataInP const lwp,
+                           WDataInP const rwp) VL_PURE {
     EData nequal = 0;
     for (int i = 0; (i < words); ++i) nequal |= (lwp[i] ^ rwp[i]);
-    return (nequal == 0);
+    owp[0] = (nequal == 0);
+}
+
+static inline void VL_NEQ_W(int words, WDataOutP owp, WDataInP const lwp,
+                            WDataInP const rwp) VL_PURE {
+    EData nequal = 0;
+    for (int i = 0; (i < words); ++i) nequal |= (lwp[i] ^ rwp[i]);
+    owp[0] = (nequal != 0);
 }
 
 // Internal usage
@@ -925,10 +945,10 @@ static inline int _vl_cmp_w(int words, WDataInP const lwp, WDataInP const rwp) V
     return 0;  // ==
 }
 
-#define VL_LTS_IWW(lbits, lwp, rwp) (_vl_cmps_w(lbits, lwp, rwp) < 0)
-#define VL_LTES_IWW(lbits, lwp, rwp) (_vl_cmps_w(lbits, lwp, rwp) <= 0)
-#define VL_GTS_IWW(lbits, lwp, rwp) (_vl_cmps_w(lbits, lwp, rwp) > 0)
-#define VL_GTES_IWW(lbits, lwp, rwp) (_vl_cmps_w(lbits, lwp, rwp) >= 0)
+#define VL_LTS_WWW(lbits, owp, lwp, rwp) (owp[0] = _vl_cmps_w(lbits, lwp, rwp) < 0)
+#define VL_LTES_WWW(lbits, owp, lwp, rwp) (owp[0] = vl_cmps_w(lbits, lwp, rwp) <= 0)
+#define VL_GTS_WWW(lbits, owp, lwp, rwp) (owp[0] = _vl_cmps_w(lbits, lwp, rwp) > 0)
+#define VL_GTES_WWW(lbits, owp, lwp, rwp) (owp[0] = _vl_cmps_w(lbits, lwp, rwp) >= 0)
 
 static inline IData VL_GTS_III(int lbits, IData lhs, IData rhs) VL_PURE {
     // For lbits==32, this becomes just a single instruction, otherwise ~5.
@@ -1483,6 +1503,10 @@ static inline WDataOutP VL_REPLICATE_WWI(int lbits, WDataOutP owp, WDataInP cons
         _vl_insert_WW(owp, lwp, i * lbits + lbits - 1, i * lbits);
     }
     return owp;
+}
+static inline void VL_REPLICATE_WWW(int lbits, WDataOutP owp, WDataInP const lwp,
+                                    WDataInP const rwp) VL_MT_SAFE {
+    VL_REPLICATE_WWI(lbits, owp, lwp, rwp[0]);
 }
 
 // Left stream operator. Output will always be clean. LHS and RHS must be clean.
@@ -2242,6 +2266,11 @@ static inline WDataOutP VL_SEL_WWII(int obits, int lbits, WDataOutP owp, WDataIn
     return owp;
 }
 
+static inline WDataOutP VL_SEL_WWWI(int obits, int lbits, WDataOutP owp, WDataInP const lwp,
+                                    WDataInP const lsbp, IData width) {
+    return VL_SEL_WWII(obits, lbits, owp, lwp, lsbp[0], width);
+}
+
 template <typename T>
 static inline VlQueue<T> VL_CLONE_Q(const VlQueue<T>& from, int lbits, int srcElementBits,
                                     int dstElementBits) {
@@ -2822,6 +2851,9 @@ static inline void VL_SELASSIGN_WW(int rbits, int obits, WDataOutP iowp, WDataIn
 #define VL_COND_WIWW(obits, owp, cond, w1p, w2p) \
     VL_MEMCPY_W(owp, (cond) ? (w1p) : (w2p), VL_WORDS_I(obits))
 
+#define VL_COND_WWWW(obits, owp, cond, w1p, w2p) \
+    VL_MEMCPY_W(owp, (cond) ? (w1p) : (w2p), VL_WORDS_I(obits));
+
 //======================================================================
 // Constification
 
@@ -3020,7 +3052,7 @@ extern std::string VL_TOUPPER_NN(const std::string& ld) VL_PURE;
 
 extern IData VL_FERROR_IN(IData fpi, std::string& outputr) VL_MT_SAFE;
 extern IData VL_FERROR_IW(IData fpi, int obits, WDataOutP outwp) VL_MT_SAFE;
-extern IData VL_FOPEN_NN(const std::string& filename, const std::string& mode) VL_MT_SAFE;
+extern VlWide<1> VL_FOPEN_NN(const std::string& filename, const std::string& mode) VL_MT_SAFE;
 extern IData VL_FOPEN_MCD_N(const std::string& filename) VL_MT_SAFE;
 extern void VL_READMEM_N(bool hex, int bits, QData depth, int array_lsb,
                          const std::string& filename, void* memp, QData start,

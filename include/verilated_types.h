@@ -425,6 +425,26 @@ struct VlWide final {
     // Default copy assignment operators are used.
     operator WDataOutP() VL_PURE { return &m_storage[0]; }  // This also allows []
     operator WDataInP() const VL_PURE { return &m_storage[0]; }  // This also allows []
+    operator size_t() VL_PURE {  // This allows indexing with array[vlWide]
+        if (N_Words == 1) return m_storage[0];
+        return static_cast<uint64_t>(m_storage[1]) << 32 | static_cast<uint64_t>(m_storage[0]);
+    }
+    operator size_t() const VL_PURE {  // This allows indexing with array[vlWide]
+        if (N_Words == 1) return m_storage[0];
+        return static_cast<uint64_t>(m_storage[1]) << 32 | static_cast<uint64_t>(m_storage[0]);
+    }
+    operator bool() VL_PURE {  // This allows use in conditions 'if (vlWide)'
+        for (const EData word : m_storage) {
+            if (word) return true;
+        }
+        return false;
+    }
+    operator bool() const VL_PURE {  // This allows use in conditions 'if (vlWide)'
+        for (const EData word : m_storage) {
+            if (word) return true;
+        }
+        return false;
+    }
     bool operator!=(const VlWide<N_Words>& that) const VL_PURE {
         for (size_t i = 0; i < N_Words; ++i) {
             if (m_storage[i] != that.m_storage[i]) return true;
@@ -2010,7 +2030,7 @@ public:
     VlClassRef() = default;
     // Init with nullptr
     // cppcheck-suppress noExplicitConstructor
-    VlClassRef(VlNull){};
+    VlClassRef(VlNull) {};
     template <typename... T_Args>
     VlClassRef(VlDeleter& deleter, T_Args&&... args)
         : m_objp{new T_Class} {

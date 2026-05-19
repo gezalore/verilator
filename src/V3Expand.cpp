@@ -1141,9 +1141,9 @@ public:
 
 void V3Expand::expandAll(AstNetlist* nodep) {
     UINFO(2, __FUNCTION__ << ":");
-    {
-        const ExpandOkVisitor okVisitor{nodep};
-        ExpandVisitor{nodep};
-    }  // Destruct before checking
+    // {
+    //     const ExpandOkVisitor okVisitor{nodep};
+    //     ExpandVisitor{nodep};
+    // }  // Destruct before checking
     V3Global::dumpCheckGlobalTree("expand", 0, dumpTreeEitherLevel() >= 3);
 }

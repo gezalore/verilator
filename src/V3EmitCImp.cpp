@@ -709,11 +709,14 @@ class EmitCTrace final : public EmitCFunc {
         }
 
         // Bit range
-        if (!nodep->dtypep()->basicp()->isDouble() && nodep->bitRange().ranged()) {
-            puts(", " + cvtToStr(nodep->bitRange().left()) + ","
-                 + cvtToStr(nodep->bitRange().right()));
+        if (!nodep->dtypep()->basicp()->isDouble()) {
+            if (nodep->bitRange().ranged()) {
+                puts(", " + cvtToStr(nodep->bitRange().left()) + ","
+                     + cvtToStr(nodep->bitRange().right()));
+            } else {
+            }
+            puts(", " + cvtToStr(nodep->widthMin() - 1) + ", 0");
         }
-
         //
         puts(");");
     }
