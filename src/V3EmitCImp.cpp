@@ -784,7 +784,11 @@ class EmitCTrace final : public EmitCFunc {
             }
             iterateConst(varrefp);  // Put var name out
             emitTraceIndex(nodep, arrayindex);
-            if (varp->isSc()) puts(".read()");
+            if (varp->isSc()) {
+                puts(".read()");
+            } else if (varp->isWide()) {
+                puts(".data()");
+            }
             if (emitTraceIsScUint(nodep)) {
                 puts(nodep->isQuad() ? ".to_uint64()" : ".to_uint()");
             } else if (emitTraceIsScBigUint(nodep)) {
@@ -797,6 +801,7 @@ class EmitCTrace final : public EmitCFunc {
             puts("(");
             iterateConst(nodep->valuep());
             emitTraceIndex(nodep, arrayindex);
+            if (nodep->valuep()->isWide()) puts(".data()");
             puts(")");
         }
     }

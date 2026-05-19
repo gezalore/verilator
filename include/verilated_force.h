@@ -145,7 +145,7 @@ private:
             return (rhsVal >> rhsLsb) & mask;
         }
 
-        const EData* const rhswp = static_cast<const EData*>(entry.m_rhsDatap);
+        WDataInP rhswp = WDataInP::external(static_cast<const EData*>(entry.m_rhsDatap));
         return VL_SEL_QWII(rhsWidth, rhswp, rhsLsb, width) & mask;
     }
 
@@ -261,15 +261,17 @@ public:
     }
 
     IData readSelI(int lbits, WDataInP valp, int lsb, int width) const {
+        // FIXME: this depends on repersentational isomorphism
         IData result;
-        readSel(lbits, valp, &result, lsb, width);
+        readSel(lbits, valp, WDataOutP::external(reinterpret_cast<EData*>(&result)), lsb, width);
         result &= VL_MASK_I(width);
         return result;
     }
 
     QData readSelQ(int lbits, WDataInP valp, int lsb, int width) const {
+        // FIXME: this depends on repersentational isomorphism
         QData result;
-        readSel(lbits, valp, reinterpret_cast<WDataOutP>(&result), lsb, width);
+        readSel(lbits, valp, WDataOutP::external(reinterpret_cast<EData*>(&result)), lsb, width);
         result &= VL_MASK_Q(width);
         return result;
     }

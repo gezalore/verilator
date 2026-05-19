@@ -381,7 +381,7 @@ bool VlRandomVar::set(const std::string& idx, const std::string& val) const {
     VL_SET_WQ(qiwp, 0ULL);
     if (!idx.empty() && !parseSMTNum(64, qiwp, idx)) return false;
     const int nidx = qiwp[0];
-    if (obits > VL_QUADSIZE) owp = reinterpret_cast<WDataOutP>(datap(nidx));
+    if (obits > VL_QUADSIZE) owp = WDataOutP::external(reinterpret_cast<EData*>(datap(nidx)));
     if (!parseSMTNum(obits, owp, val)) return false;
 
     if (obits <= VL_BYTESIZE) {
