@@ -784,7 +784,8 @@ class EmitCTrace final : public EmitCFunc {
             }
             iterateConst(varrefp);  // Put var name out
             emitTraceIndex(nodep, arrayindex);
-            if (varp->isSc()) puts(".read()");
+            if (varp->isSc())
+                puts(".read()");
             if (emitTraceIsScUint(nodep)) {
                 puts(nodep->isQuad() ? ".to_uint64()" : ".to_uint()");
             } else if (emitTraceIsScBigUint(nodep)) {
