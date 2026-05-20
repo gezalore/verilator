@@ -965,7 +965,7 @@ class TraceVisitor final : public VNVisitor {
                     const bool always = actSet.count(TraceActivityVertex::ACTIVITY_ALWAYS) != 0;
                     AstNodeExpr* condp = nullptr;
                     if (always) {
-                        condp = new AstConst{flp, 1};  // Always true, will be folded later
+                        condp = new AstConst{flp, AstConst::BitTrue{}};  // Always true, will be folded later
                     } else {
                         for (const uint32_t actCode : actSet) {
                             AstNodeExpr* const selp = selectActivity(flp, actCode, VAccess::READ);

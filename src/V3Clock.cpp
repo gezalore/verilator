@@ -81,7 +81,13 @@ class ClockVisitor final : public VNVisitor {
         // but can only use Xor with non-opaque types
         if (const AstBasicDType* const bdtypep
             = VN_CAST(origp->dtypep()->skipRefp(), BasicDType)) {
-            if (!bdtypep->isOpaque()) comparedp = new AstXor{nodep->fileline(), origp, changeRdp};
+            if (!bdtypep->isOpaque()) {
+                comparedp = new AstXor{nodep->fileline(), origp, changeRdp};
+                comparedp = new AstNeq{
+                    nodep->fileline(),
+                    new AstConst{nodep->fileline(), AstConst::DTyped{}, comparedp->dtypep()},
+                    comparedp};
+            }
         }
         if (!comparedp) comparedp = AstNeq::newTyped(nodep->fileline(), origp, changeRdp);
         AstIf* const newp = new AstIf{nodep->fileline(), comparedp, incp};

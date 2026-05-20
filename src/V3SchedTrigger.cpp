@@ -180,7 +180,9 @@ AstCFunc* TriggerKit::createAnySetFunc(AstUnpackArrayDType* const dtypep) const 
 
     // Loop body
     const uint32_t nWords = dtypep->elementsConst();
-    AstNodeExpr* const condp = new AstArraySel{flp, rd(iVscp), rd(nVscp)};
+    AstNodeExpr* const wordp = new AstArraySel{flp, rd(iVscp), rd(nVscp)};
+    AstNodeExpr* const condp
+        = new AstNeq{flp, new AstConst{flp, AstConst::DTyped{}, wordp->dtypep()}, wordp};
     AstNodeStmt* const thenp = new AstCReturn{flp, new AstConst{flp, AstConst::BitTrue{}}};
     AstNodeExpr* const limp = new AstConst{flp, AstConst::WidthedValue{}, 32, nWords};
     loopp->addStmtsp(new AstIf{flp, condp, thenp});

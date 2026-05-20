@@ -219,7 +219,10 @@ AstIf* createIfFromSenTree(AstSenTree* senTreep) {
         senEqnp = senEqnp ? new AstOr{senp->fileline(), senEqnp, senOnep} : senOnep;
     }
     // Create the if statement conditional on the triggers
-    return new AstIf{senTreep->fileline(), senEqnp};
+    AstNodeExpr* const condp = new AstNeq{
+        senTreep->fileline(),
+        new AstConst{senTreep->fileline(), AstConst::DTyped{}, senEqnp->dtypep()}, senEqnp};
+    return new AstIf{senTreep->fileline(), condp};
 }
 
 }  // namespace util
