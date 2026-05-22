@@ -29,6 +29,7 @@
 
 #include "V3Expand.h"
 
+#include "V3Ast.h"
 #include "V3Const.h"
 #include "V3Stats.h"
 
@@ -141,10 +142,7 @@ class ExpandVisitor final : public VNVisitor {
     static AstNode* newWordAssign(AstNodeAssign* placep, int word, AstNodeExpr* lhsp,
                                   AstNodeExpr* rhsp) {
         FileLine* const fl = placep->fileline();
-        return new AstAssign{fl,
-                             new AstWordSel{fl, lhsp->cloneTreePure(true),
-                                            new AstConst{fl, static_cast<uint32_t>(word)}},
-                             rhsp};
+        return new AstAssign{fl, new AstWordSel{fl, lhsp->cloneTreePure(true), word}, rhsp};
     }
     static void addWordAssign(AstNodeAssign* placep, int word, AstNodeExpr* lhsp,
                               AstNodeExpr* rhsp) {
@@ -184,8 +182,7 @@ class ExpandVisitor final : public VNVisitor {
         // Concat may pass negative word numbers, that means it wants a zero
         FileLine* const fl = nodep->fileline();
         if (nodep->isWide() && word >= 0 && word < nodep->widthWords()) {
-            return new AstWordSel{fl, nodep->cloneTreePure(true),
-                                  new AstConst{fl, static_cast<uint32_t>(word)}};
+            return new AstWordSel{fl, nodep->cloneTreePure(true), word};
         } else if (nodep->isQuad() && word == 0) {
             AstNodeExpr* const quadfromp = nodep->cloneTreePure(true);
             quadfromp->dtypeSetBitUnsized(VL_QUADSIZE, quadfromp->widthMin(), VSigning::UNSIGNED);
@@ -234,67 +231,32 @@ class ExpandVisitor final : public VNVisitor {
     }
 
     // Return expression indexing the word that contains 'lsbp' + the given word offset
-    static AstNodeExpr* newWordIndex(AstNodeExpr* lsbp, uint32_t wordOffset = 0) {
-        // This is indexing a WordSel, so a 32 bit constants are fine
-        FileLine* const flp = lsbp->fileline();
-        if (const AstConst* constp = VN_CAST(lsbp, Const)) {
-            return new AstConst{flp, wordOffset + VL_BITWORD_E(constp->toUInt())};
-        }
-
-        if (lsbp->backp()) lsbp = lsbp->cloneTreePure(false);
-        AstNodeExpr* const wwl2p = new AstConst{flp, VL_EDATASIZE_LOG2};  // Word width log 2
-        AstNodeExpr* indexp = new AstShiftR{flp, lsbp, wwl2p, VL_EDATASIZE};
-        if (wordOffset) indexp = new AstAdd{flp, new AstConst{flp, wordOffset}, indexp};
-        return indexp;
-    }
+    static uint32_t newWordIndex(uint32_t lsb, uint32_t wordOffset = 0) { return lsb + wordOffset; }
 
     // Return word of fromp that contains word indexp + the given word offset.
-    static AstNodeExpr* newWordSelWord(FileLine* flp, AstNodeExpr* fromp, AstNodeExpr* indexp,
+    static AstNodeExpr* newWordSelWord(FileLine* flp, AstNodeExpr* fromp, uint32_t index,
                                        uint32_t wordOffset = 0) {
         UASSERT_OBJ(fromp->isWide(), fromp, "Only need AstWordSel on wide from's");
-
-        if (const AstConst* const constp = VN_CAST(indexp, Const)) {
-            indexp = nullptr;
-            wordOffset += constp->toUInt();
-        }
-
+        index += wordOffset;
         // e.g. "logic [95:0] var[0]; logic [0] sel; out = var[sel];"
         // Squash before C++ to avoid getting a C++ compiler warning
         // (even though code would be unreachable as presumably a
-        // AstCond is protecting above this node.
-        if (wordOffset >= static_cast<uint32_t>(fromp->widthWords())) {
+        // AstCond is protecting above this node).
+        if (index >= static_cast<uint32_t>(fromp->widthWords())) {
             return new AstConst{flp, AstConst::SizedEData{}, 0};
         }
-
         if (fromp->backp()) fromp = fromp->cloneTreePure(false);
-
-        // If indexp was constant, just use it
-        if (!indexp) return new AstWordSel{flp, fromp, new AstConst{flp, wordOffset}};
-
-        // Otherwise compute at runtime
-        if (indexp->backp()) indexp = indexp->cloneTreePure(false);
-        if (wordOffset) indexp = new AstAdd{flp, new AstConst{flp, wordOffset}, indexp};
-        return new AstWordSel{flp, fromp, indexp};
+        return new AstWordSel{flp, fromp, index};
     }
 
     // Return word of fromp that contains bit lsbp + the given word offset.
-    static AstNodeExpr* newWordSelBit(FileLine* flp, AstNodeExpr* fromp, AstNodeExpr* lsbp,
+    static AstNodeExpr* newWordSelBit(FileLine* flp, AstNodeExpr* fromp, uint32_t lsb,
                                       uint32_t wordOffset = 0) {
-        AstNodeExpr* const indexp = newWordIndex(lsbp, wordOffset);
-        AstNodeExpr* const wordSelp = newWordSelWord(flp, fromp, indexp);
-        if (!indexp->backp()) VL_DO_DANGLING(indexp->deleteTree(), indexp);
-        return wordSelp;
+        return newWordSelWord(flp, fromp, lsb + wordOffset);
     }
 
-    static AstNodeExpr* newSelBitBit(AstNodeExpr* lsbp) {
-        // Return equation to get the VL_BITBIT of a constant or non-constant
-        FileLine* const fl = lsbp->fileline();
-        if (VN_IS(lsbp, Const)) {
-            return new AstConst{fl, VL_BITBIT_E(VN_AS(lsbp, Const)->toUInt())};
-        } else {
-            return new AstAnd{fl, new AstConst{fl, VL_EDATASIZE - 1}, lsbp->cloneTreePure(true)};
-        }
-    }
+    // Return equation to get the VL_BITBIT of a constant or non-constant
+    static uint32_t newSelBitBit(uint32_t lsb) { return VL_BITBIT_E(lsb); }
 
     //====================
 
@@ -522,36 +484,34 @@ class ExpandVisitor final : public VNVisitor {
             FileLine* const nfl = nodep->fileline();
             FileLine* const lfl = nodep->lsbp()->fileline();
             FileLine* const ffl = nodep->fromp()->fileline();
-            AstNodeExpr* lowwordp = newWordSelBit(ffl, nodep->fromp(), nodep->lsbp());
+            AstNodeExpr* lowwordp = newWordSelBit(ffl, nodep->fromp(), lsb);
             if (nodep->isQuad() && !lowwordp->isQuad()) {
                 lowwordp = new AstCCast{nfl, lowwordp, nodep};
             }
             AstNodeExpr* const lowp
-                = new AstShiftR{nfl, lowwordp, newSelBitBit(nodep->lsbp()), nodep->width()};
+                = new AstShiftR{nfl, lowwordp, new AstConst{nfl, newSelBitBit(lsb)}, nodep->width()};
             // If > 1 bit, we might be crossing the word boundary
             AstNodeExpr* midp = nullptr;
             if (nodep->widthConst() > 1) {
                 const uint32_t midMsbOffset
                     = std::min<uint32_t>(nodep->widthConst(), VL_EDATASIZE) - 1;
-                AstNodeExpr* const midMsbp = new AstConst{lfl, midMsbOffset + lsb};
-                AstNodeExpr* midwordp = newWordSelBit(ffl, nodep->fromp(), midMsbp, 0);
-                if (!midMsbp->backp()) VL_DO_DANGLING(midMsbp->deleteTree(), midMsbp);
+                const int midMsb = midMsbOffset + lsb;
+                AstNodeExpr* midwordp = newWordSelBit(ffl, nodep->fromp(), midMsb);
                 if (nodep->isQuad() && !midwordp->isQuad()) {
                     midwordp = new AstCCast{nfl, midwordp, nodep};
                 }
-                AstNodeExpr* const midshiftp = new AstSub{lfl, new AstConst{lfl, VL_EDATASIZE},
-                                                          newSelBitBit(nodep->lsbp())};
+                AstNodeExpr* const midshiftp
+                    = new AstSub{lfl, new AstConst{lfl, VL_EDATASIZE}, newSelBitBit(lsb)};
                 // If we're selecting bit zero, then all 32 bits in the mid word
                 // get shifted << by 32 bits, so ignore them.
                 const V3Number zero{nodep, longOrQuadWidth(nodep)};
-                midp = new AstCond{
-                    nfl,
-                    // lsb % VL_EDATASIZE == 0 ?
-                    new AstEq{nfl, new AstConst{nfl, 0}, newSelBitBit(nodep->lsbp())},
-                    // 0 :
-                    new AstConst{nfl, zero},
-                    //  midword >> (VL_EDATASIZE - (lbs % VL_EDATASIZE))
-                    new AstShiftL{nfl, midwordp, midshiftp, nodep->width()}};
+                midp = new AstCond{nfl,
+                                   // lsb % VL_EDATASIZE == 0 ?
+                                   new AstEq{nfl, new AstConst{nfl, 0}, newSelBitBit(lsb)},
+                                   // 0 :
+                                   new AstConst{nfl, zero},
+                                   //  midword >> (VL_EDATASIZE - (lbs % VL_EDATASIZE))
+                                   new AstShiftL{nfl, midwordp, midshiftp, nodep->width()}};
             }
             // If > 32 bits, we might be crossing the second word boundary
             AstNodeExpr* hip = nullptr;
