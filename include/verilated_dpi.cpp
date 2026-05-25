@@ -285,10 +285,10 @@ static void _vl_svGetBitArrElemVecVal(svBitVecVal* d, const svOpenArrayHandle s,
     case VLVT_UINT16: d[0] = *(reinterpret_cast<SData*>(datap)); return;
     case VLVT_UINT32: d[0] = *(reinterpret_cast<IData*>(datap)); return;
     case VLVT_UINT64: {
-        VlWide<2> lwp;
-        VL_SET_WQ(lwp, *(reinterpret_cast<QData*>(datap)));
-        d[0] = lwp[0];
-        d[1] = lwp[1];
+        VlWide<2> lw;
+        VL_SET_WQ(lw.wr(), *(reinterpret_cast<QData*>(datap)));
+        d[0] = lw[0];
+        d[1] = lw[1];
         break;
     }
     case VLVT_WDATA: {
@@ -322,11 +322,11 @@ static void _vl_svGetLogicArrElemVecVal(svLogicVecVal* d, const svOpenArrayHandl
         d[0].bval = 0;
         return;
     case VLVT_UINT64: {
-        VlWide<2> lwp;
-        VL_SET_WQ(lwp, *(reinterpret_cast<QData*>(datap)));
-        d[0].aval = lwp[0];
+        VlWide<2> lw;
+        VL_SET_WQ(lw.wr(), *(reinterpret_cast<QData*>(datap)));
+        d[0].aval = lw[0];
         d[0].bval = 0;
-        d[1].aval = lwp[1];
+        d[1].aval = lw[1];
         d[1].bval = 0;
         break;
     }
@@ -781,7 +781,7 @@ int svGetTime(const svScope /*scope*/, svTimeVal* time) {
     if (VL_UNLIKELY(!time)) return -1;
     const QData qtime = VL_TIME_Q();
     VlWide<2> itime;
-    VL_SET_WQ(itime, qtime);
+    VL_SET_WQ(itime.wr(), qtime);
     time->low = itime[0];
     time->high = itime[1];
     return 0;

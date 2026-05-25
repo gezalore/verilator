@@ -393,7 +393,7 @@ void EmitCFunc::emitCCallArgs(const AstNodeCCall* nodep, const string& selfPoint
     }
     {
         VL_RESTORER(m_wideAsHandle)
-        m_wideAsHandle = false;
+        m_wideAsHandle = !VN_IS(nodep, CCall);
         putCommaIterateNext(nodep->argsp(), comma);
     }
     puts(")");

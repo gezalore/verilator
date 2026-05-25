@@ -373,14 +373,14 @@ static bool parseSMTNum(int obits, WDataOutP owp, const std::string& val) {
     return true;
 }
 bool VlRandomVar::set(const std::string& idx, const std::string& val) const {
-    VlWide<VL_WQ_WORDS_E> qowp;
-    VL_SET_WQ(qowp, 0ULL);
-    WDataOutP owp = qowp;
+    VlWide<VL_WQ_WORDS_E> qow;
+    VL_SET_WQ(qow.wr(), 0ULL);
+    WDataOutP owp = qow.wr();
     const int obits = width();
-    VlWide<VL_WQ_WORDS_E> qiwp;
-    VL_SET_WQ(qiwp, 0ULL);
-    if (!idx.empty() && !parseSMTNum(64, qiwp, idx)) return false;
-    const int nidx = qiwp[0];
+    VlWide<VL_WQ_WORDS_E> qiw;
+    VL_SET_WQ(qiw.wr(), 0ULL);
+    if (!idx.empty() && !parseSMTNum(64, qiw.wr(), idx)) return false;
+    const int nidx = qiw[0];
     if (obits > VL_QUADSIZE) owp = WDataOutP::external(reinterpret_cast<EData*>(datap(nidx)));
     if (!parseSMTNum(obits, owp, val)) return false;
 

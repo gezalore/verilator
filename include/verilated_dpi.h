@@ -99,11 +99,11 @@ static inline void VL_SET_SVLV_I(int, svLogicVecVal* owp, const IData ld) VL_MT_
     owp[0].bval = 0;
 }
 static inline void VL_SET_SVLV_Q(int, svLogicVecVal* owp, const QData ld) VL_MT_SAFE {
-    VlWide<2> lwp;
-    VL_SET_WQ(lwp, ld);
-    owp[0].aval = lwp[0];
+    VlWide<2> lw;
+    VL_SET_WQ(lw.wr(), ld);
+    owp[0].aval = lw[0];
     owp[0].bval = 0;
-    owp[1].aval = lwp[1];
+    owp[1].aval = lw[1];
     owp[1].bval = 0;
 }
 

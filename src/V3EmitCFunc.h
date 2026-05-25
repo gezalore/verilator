@@ -1469,6 +1469,8 @@ public:
         ensureNewLine();
     }
     void visit(AstCExpr* nodep) override {
+        VL_RESTORER(m_wideAsHandle)
+        m_wideAsHandle = false;
         putnbs(nodep, "");
         emitNodesWithText(nodep->nodesp(), false, true, "");
     }
@@ -1482,6 +1484,8 @@ public:
         puts("\n");
     }
     void visit(AstCExprUser* nodep) override {
+        VL_RESTORER(m_wideAsHandle)
+        m_wideAsHandle = false;
         putnbs(nodep, "");
         ofp()->putsNoTracking("\n");
         if (/* is always from $c */ v3Global.opt.decoration() && !v3Global.opt.protectIds()) {
@@ -1808,12 +1812,20 @@ public:
         puts(VSelfPointerText::replaceThis(m_useSelfForThis, "this"));
         puts("}");
     }
-    void visit(AstNodeSel* nodep) override {
-        if (!VN_IS(nodep, ArraySel) && !VN_IS(nodep, WordSel)) {
-            visit(static_cast<AstNodeBiop*>(nodep));
+    void visit(AstArraySel* nodep) override {
+        iterateAndNextConstNull(nodep->fromp());
+        // Special case constant index for readability
+        if (AstConst* const idxp = VN_CAST(nodep->bitp(), Const)) {
+            puts("[" + std::to_string(idxp->toUInt()) + "U]");
             return;
         }
-        // ArraySel or WordSel
+        putbs("[");
+        iterateAndNextConstNull(nodep->bitp());
+        puts("]");
+    }
+    void visit(AstWordSel* nodep) override {
+        VL_RESTORER(m_wideAsHandle)
+        m_wideAsHandle = false;
         iterateAndNextConstNull(nodep->fromp());
         // Special case constant index for readability
         if (AstConst* const idxp = VN_CAST(nodep->bitp(), Const)) {
