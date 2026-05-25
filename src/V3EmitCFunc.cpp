@@ -121,6 +121,7 @@ void EmitCFunc::emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, 
                                         m_wideTempRefp->selfPointerProtect(m_useSelfForThis));
                     }
                     out += m_wideTempRefp->varp()->nameProtect();
+                    out += ".wr()";
                     m_wideTempRefp = nullptr;
                     needComma = true;
                 } else if (usesQueue) {
@@ -390,7 +391,11 @@ void EmitCFunc::emitCCallArgs(const AstNodeCCall* nodep, const string& selfPoint
         puts(nodep->argTypes());
         comma = true;
     }
-    putCommaIterateNext(nodep->argsp(), comma);
+    {
+        VL_RESTORER(m_wideAsHandle)
+        m_wideAsHandle = false;
+        putCommaIterateNext(nodep->argsp(), comma);
+    }
     puts(")");
 }
 
@@ -622,7 +627,7 @@ string EmitCFunc::emitVarResetRecurse(const AstVar* varp, bool constructing,
                               : (varp->isXTemp() ? "VL_SCOPED_RAND_RESET_ASSIGN_W("
                                                  : "VL_SCOPED_RAND_RESET_W(");
                 out += cvtToStr(dtypep->widthMin());
-                out += ", " + varNameProtected + suffix;
+                out += ", " + varNameProtected + suffix + ".wr()";
                 if (!zeroit) {
                     emitVarResetScopeHash();
                     const uint64_t salt = VString::hashMurmur(varp->prettyName());

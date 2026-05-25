@@ -77,6 +77,9 @@ class VlUnpacked;
 /// zero in memory, but during intermediate operations in the Verilated
 /// internals is unpredictable.
 
+class WDataInP;
+class WDataOutP;
+
 template <std::size_t N_Words>
 struct VlWide final {
     static constexpr size_t Words = N_Words;
@@ -95,16 +98,18 @@ struct VlWide final {
         return std::memcmp(m_storage, that.m_storage, N_Words * sizeof(EData)) == 0;
     }
     bool operator!=(const VlWide<N_Words>& that) const VL_PURE { return !(*this == that); }
+    inline bool operator<(const VlWide<N_Words>& rhs) const VL_PURE;
     EData& operator[](size_t index) VL_MT_SAFE { return m_storage[index]; }
     const EData& operator[](size_t index) const VL_MT_SAFE { return m_storage[index]; }
 
     // METHODS
+    inline WDataInP rd() const VL_PURE;
+    inline WDataOutP wr() VL_PURE;
     EData& at(size_t index) VL_MT_SAFE { return m_storage[index]; }
     const EData& at(size_t index) const VL_MT_SAFE { return m_storage[index]; }
     size_t size() const VL_PURE { return N_Words; }
     EData* data() VL_MT_SAFE { return &m_storage[0]; }
     const EData* data() const VL_MT_SAFE { return &m_storage[0]; }
-    inline bool operator<(const VlWide<N_Words>& rhs) const VL_PURE;
 };
 
 // Type trait to check if a type is VlWide
@@ -135,13 +140,8 @@ public:
     // Create a handle from a raw pointer - only to be used in verilated*.h
     static WDataOutP external(EData* datap) VL_PURE { return WDataOutP{datap}; }
 
-    // CONSTRUCTORS
-    // Implicit conversion from 'VlWide'
-    template <std::size_t N_Words>
-    // cppcheck-suppress noExplicitConstructor
-    /* implicit */ WDataOutP(VlWide<N_Words>& vlWide) VL_PURE : m_datap{vlWide.data()} {}
+    // Copy/assign
     WDataOutP(const WDataOutP& other) VL_PURE = default;
-    WDataOutP(WDataOutP&& other) VL_PURE = default;
     WDataOutP& operator=(const WDataOutP& other) VL_PURE = default;
 
     // METHODS
@@ -166,21 +166,15 @@ public:
     static WDataInP external(const EData* datap) VL_PURE { return WDataInP{datap}; }
 
     // CONSTRUCTORS
-    // Implicit conversion from 'VlWide'
-    template <std::size_t N_Words>
-    // cppcheck-suppress noExplicitConstructor
-    /* implicit */ WDataInP(VlWide<N_Words>& vlWide) VL_PURE : m_datap{vlWide.data()} {}
-    // Implicit conversion from 'const VlWide'
-    template <std::size_t N_Words>
-    // cppcheck-suppress noExplicitConstructor
-    /* implicit */ WDataInP(const VlWide<N_Words>& vlWide) VL_PURE : m_datap{vlWide.data()} {}
     // Implicit conversion from 'WDataOutP'
     // cppcheck-suppress noExplicitConstructor
     /* implicit */ WDataInP(const WDataOutP& owp) VL_PURE : m_datap{owp.datap()} {}
+
     // Initialize with 'nullptr'
     explicit WDataInP(std::nullptr_t) VL_PURE : m_datap{nullptr} {}
+
+    // Copy/assign
     WDataInP(const WDataInP& other) VL_PURE = default;
-    WDataInP(WDataInP&& other) VL_PURE = default;
     WDataInP& operator=(const WDataInP& other) VL_PURE = default;
 
     // METHODS
@@ -197,6 +191,15 @@ static int _vl_cmp_w(int words, WDataInP const lwp, WDataInP const rwp) VL_PURE;
 template <std::size_t N_Words>
 bool VlWide<N_Words>::operator<(const VlWide<N_Words>& rhs) const VL_PURE {
     return _vl_cmp_w(N_Words, *this, rhs) < 0;
+}
+
+template <std::size_t N_Words>
+inline WDataInP VlWide<N_Words>::rd() const VL_PURE {
+    return WDataInP::external(&m_storage[0]);
+}
+template <std::size_t N_Words>
+inline WDataOutP VlWide<N_Words>::wr() VL_PURE {
+    return WDataOutP::external(&m_storage[0]);
 }
 
 //===================================================================
@@ -2078,7 +2081,7 @@ public:
     VlClassRef() = default;
     // Init with nullptr
     // cppcheck-suppress noExplicitConstructor
-    VlClassRef(VlNull){};
+    VlClassRef(VlNull) {};
     template <typename... T_Args>
     VlClassRef(VlDeleter& deleter, T_Args&&... args)
         : m_objp{new T_Class} {

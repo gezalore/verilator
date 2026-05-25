@@ -712,15 +712,15 @@ WDataOutP VL_POW_WWW(int obits, int, int rbits, WDataOutP owp, const WDataInP lw
     VlWide<VL_MULS_MAX_WORDS> powstore;  // Fixed size, as MSVC++ doesn't allow [words] here
     VlWide<VL_MULS_MAX_WORDS> lastpowstore;  // Fixed size, as MSVC++ doesn't allow [words] here
     VlWide<VL_MULS_MAX_WORDS> lastoutstore;  // Fixed size, as MSVC++ doesn't allow [words] here
-    VL_ASSIGN_W(obits, powstore, lwp);
+    VL_ASSIGN_W(obits, powstore.wr(), lwp);
     for (int bit = 0; bit < rbits; ++bit) {
         if (bit > 0) {  // power = power*power
-            VL_ASSIGN_W(obits, lastpowstore, powstore);
-            VL_MUL_W(owords, powstore, lastpowstore, lastpowstore);
+            VL_ASSIGN_W(obits, lastpowstore.wr(), powstore.rd());
+            VL_MUL_W(owords, powstore.wr(), lastpowstore.rd(), lastpowstore.rd());
         }
         if (VL_BITISSET_W(rwp, bit)) {  // out *= power
-            VL_ASSIGN_W(obits, lastoutstore, owp);
-            VL_MUL_W(owords, owp, lastoutstore, powstore);
+            VL_ASSIGN_W(obits, lastoutstore.wr(), owp);
+            VL_MUL_W(owords, owp, lastoutstore.rd(), powstore.rd());
         }
     }
     return owp;
@@ -728,8 +728,8 @@ WDataOutP VL_POW_WWW(int obits, int, int rbits, WDataOutP owp, const WDataInP lw
 WDataOutP VL_POW_WWQ(int obits, int lbits, int rbits, WDataOutP owp, const WDataInP lwp,
                      QData rhs) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rhsw;
-    VL_SET_WQ(rhsw, rhs);
-    return VL_POW_WWW(obits, lbits, rbits, owp, lwp, rhsw);
+    VL_SET_WQ(rhsw.wr(), rhs);
+    return VL_POW_WWW(obits, lbits, rbits, owp, lwp, rhsw.rd());
 }
 QData VL_POW_QQW(int, int, int rbits, QData lhs, const WDataInP rwp) VL_MT_SAFE {
     const int rwords = VL_WORDS_I(rbits);
@@ -777,8 +777,8 @@ WDataOutP VL_POWSS_WWW(int obits, int, int rbits, WDataOutP owp, const WDataInP 
 WDataOutP VL_POWSS_WWQ(int obits, int lbits, int rbits, WDataOutP owp, const WDataInP lwp,
                        QData rhs, bool lsign, bool rsign) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> rhsw;
-    VL_SET_WQ(rhsw, rhs);
-    return VL_POWSS_WWW(obits, lbits, rbits, owp, lwp, rhsw, lsign, rsign);
+    VL_SET_WQ(rhsw.wr(), rhs);
+    return VL_POWSS_WWW(obits, lbits, rbits, owp, lwp, rhsw.rd(), lsign, rsign);
 }
 QData VL_POWSS_QQW(int obits, int, int rbits, QData lhs, const WDataInP rwp, bool lsign,
                    bool rsign) VL_MT_SAFE {
@@ -816,9 +816,9 @@ double VL_ISTOR_D_W(int lbits, const WDataInP lwp) VL_MT_SAFE {
     const int words = VL_WORDS_I(lbits);
     VL_DEBUG_IFDEF(assert(words <= VL_MULS_MAX_WORDS););
     VlWide<VL_MULS_MAX_WORDS + 1> pos;
-    VL_NEGATE_W(words, pos, lwp);
-    _vl_clean_inplace_w(lbits, pos);
-    return -VL_ITOR_D_W(lbits, pos);
+    VL_NEGATE_W(words, pos.wr(), lwp);
+    _vl_clean_inplace_w(lbits, pos.wr());
+    return -VL_ITOR_D_W(lbits, pos.rd());
 }
 
 //===========================================================================
@@ -883,36 +883,36 @@ std::string _vl_vsformat_time(std::string& tmp, T ld, int timeunit, bool left,
         VlWide<w> tmp2;
         VlWide<w> tmp3;
 
-        WDataInP shifted = VL_EXTEND_WQ(b, 0, tmp0, static_cast<QData>(ld));
+        WDataInP shifted = VL_EXTEND_WQ(b, 0, tmp0.wr(), static_cast<QData>(ld));
         if (shift < 0) {
-            const WDataInP pow10 = VL_EXTEND_WQ(b, 0, tmp1, vl_time_pow10(-shift));
-            shifted = VL_DIV_WWW(b, tmp2, shifted, pow10);
+            const WDataInP pow10 = VL_EXTEND_WQ(b, 0, tmp1.wr(), vl_time_pow10(-shift));
+            shifted = VL_DIV_WWW(b, tmp2.wr(), shifted, pow10);
         } else {
-            const WDataInP pow10 = VL_EXTEND_WQ(b, 0, tmp1, vl_time_pow10(shift));
-            shifted = VL_MUL_W(w, tmp2, shifted, pow10);
+            const WDataInP pow10 = VL_EXTEND_WQ(b, 0, tmp1.wr(), vl_time_pow10(shift));
+            shifted = VL_MUL_W(w, tmp2.wr(), shifted, pow10);
         }
 
-        const WDataInP fracDigitsPow10 = VL_EXTEND_WQ(b, 0, tmp3, vl_time_pow10(fracDigits));
-        const WDataInP integer = VL_DIV_WWW(b, tmp0, shifted, fracDigitsPow10);
-        const WDataInP frac = VL_MODDIV_WWW(b, tmp1, shifted, fracDigitsPow10);
-        const WDataInP max64Bit
-            = VL_EXTEND_WQ(b, 0, tmp2, std::numeric_limits<uint64_t>::max());  // breaks shifted
+        const WDataInP fracDigitsPow10 = VL_EXTEND_WQ(b, 0, tmp3.wr(), vl_time_pow10(fracDigits));
+        const WDataInP integer = VL_DIV_WWW(b, tmp0.wr(), shifted, fracDigitsPow10);
+        const WDataInP frac = VL_MODDIV_WWW(b, tmp1.wr(), shifted, fracDigitsPow10);
+        const WDataInP max64Bit = VL_EXTEND_WQ(
+            b, 0, tmp2.wr(), std::numeric_limits<uint64_t>::max());  // breaks shifted
         if (VL_GT_W(w, integer, max64Bit)) {
-            WDataOutP v = VL_ASSIGN_W(b, tmp3, integer);  // breaks fracDigitsPow10
+            WDataOutP v = VL_ASSIGN_W(b, tmp3.wr(), integer);  // breaks fracDigitsPow10
             VlWide<w> zero;
             VlWide<w> ten;
-            VL_ZERO_W(b, zero);
-            VL_EXTEND_WI(b, 0, ten, 10);
+            VL_ZERO_W(b, zero.wr());
+            VL_EXTEND_WI(b, 0, ten.wr(), 10);
             char buf[128];  // 128B is obviously long enough to represent 128bit integer in decimal
             char* ptr = buf + sizeof(buf) - 1;
             *ptr = '\0';
-            while (VL_GT_W(w, v, zero)) {
+            while (VL_GT_W(w, v, zero.rd())) {
                 --ptr;
-                const WDataInP mod = VL_MODDIV_WWW(b, tmp2, v, ten);  // breaks max64Bit
+                const WDataInP mod = VL_MODDIV_WWW(b, tmp2.wr(), v, ten.rd());  // breaks max64Bit
                 *ptr = "0123456789"[VL_SET_QW(mod)];
                 VlWide<w> divided;
-                VL_DIV_WWW(b, divided, v, ten);
-                VL_ASSIGN_W(b, v, divided);
+                VL_DIV_WWW(b, divided.wr(), v, ten.rd());
+                VL_ASSIGN_W(b, v, divided.rd());
             }
             if (!fracDigits) {
                 digits = _vl_snprintf_string(tmp, "%s%s", ptr, suffix.c_str());
@@ -1552,9 +1552,9 @@ IData _vl_vsscanf(FILE* fp,  // If a fscanf
                 double real = 0;
 
                 VlWide<VL_WQ_WORDS_E> qowp;
-                VL_SET_WQ(qowp, 0ULL);
-                WDataOutP owp = WDataOutP::external((obits <= 64) ? qowp.data()
-                                                                  : static_cast<EData*>(thingp));
+                VL_SET_WQ(qowp.wr(), 0ULL);
+                WDataOutP owp
+                    = (obits <= 64) ? qowp.wr() : WDataOutP::external(static_cast<EData*>(thingp));
 
                 for (int i = 0; i < VL_WORDS_I(obits); ++i) owp[i] = 0;
                 t_tmp.clear();
@@ -1946,21 +1946,21 @@ IData VL_FSCANF_INX(IData fpi, const std::string& format, int argc, ...) VL_MT_S
 
 IData VL_SSCANF_IINX(int lbits, IData ld, const std::string& format, int argc, ...) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> fnw;
-    VL_SET_WI(fnw, ld);
+    VL_SET_WI(fnw.wr(), ld);
 
     va_list ap;
     va_start(ap, argc);
-    const IData got = _vl_vsscanf(nullptr, lbits, fnw, "", format, argc, ap);
+    const IData got = _vl_vsscanf(nullptr, lbits, fnw.rd(), "", format, argc, ap);
     va_end(ap);
     return got;
 }
 IData VL_SSCANF_IQNX(int lbits, QData ld, const std::string& format, int argc, ...) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> fnw;
-    VL_SET_WQ(fnw, ld);
+    VL_SET_WQ(fnw.wr(), ld);
 
     va_list ap;
     va_start(ap, argc);
-    const IData got = _vl_vsscanf(nullptr, lbits, fnw, "", format, argc, ap);
+    const IData got = _vl_vsscanf(nullptr, lbits, fnw.rd(), "", format, argc, ap);
     va_end(ap);
     return got;
 }
@@ -2150,8 +2150,8 @@ void VL_STACKTRACE() VL_MT_SAFE {
 
 IData VL_SYSTEM_IQ(QData lhs) VL_MT_SAFE {
     VlWide<VL_WQ_WORDS_E> lhsw;
-    VL_SET_WQ(lhsw, lhs);
-    return VL_SYSTEM_IW(VL_WQ_WORDS_E, lhsw);
+    VL_SET_WQ(lhsw.wr(), lhs);
+    return VL_SYSTEM_IW(VL_WQ_WORDS_E, lhsw.rd());
 }
 IData VL_SYSTEM_IW(int lhswords, const WDataInP lhsp) VL_MT_SAFE {
     const std::string lhs = VL_CVT_PACK_STR_NW(lhswords, lhsp);

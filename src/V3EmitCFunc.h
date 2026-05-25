@@ -120,6 +120,7 @@ class EmitCFunc VL_NOT_FINAL : public EmitCConstInit {
     AstVarRef* m_wideTempRefp = nullptr;  // Variable that _WW macros should be setting
     std::unordered_map<AstJumpBlock*, size_t> m_labelNumbers;  // Label numbers for AstJumpBlocks
     bool m_createdScopeHash = false;  // Already created a scope hash
+    bool m_wideAsHandle = true;  // Emit wide variable references as WData* handles
 
 protected:
     VL_DEFINE_DEBUG_FUNCTIONS;
@@ -245,7 +246,7 @@ public:
     void emitDatap(const AstNode* nodep) {
         // When passing to a function with va_args the compiler doesn't
         // know need a pointer so when wide, need to look inside VlWide
-        if (nodep->isWide()) puts(".data()");
+        if (nodep->isWide()) puts(".datap()");
     }
     void emitOpName(AstNode* nodep, const string& format, AstNode* lhsp, AstNode* rhsp,
                     AstNode* thsp);
@@ -326,6 +327,7 @@ public:
                 emitDereference(assigntop, assigntop->selfPointerProtect(m_useSelfForThis));
             }
             puts(assigntop->varp()->nameProtect());
+            if (assigntop->varp()->isWide()) puts(".wr()");
             for (int word = VL_WORDS_I(upWidth) - 1; word >= 0; word--) {
                 // Only 32 bits - llx + long long here just to appease CPP format warning
                 ofp()->printf(",0x%08" PRIx64, static_cast<uint64_t>(nodep->num().edataWord(
@@ -1776,6 +1778,13 @@ public:
             emitDereference(nodep, nodep->selfPointerProtect(m_useSelfForThis));
         }
         putns(nodep, nodep->varp()->nameProtect());
+        if (m_wideAsHandle && varp->isWide()) {
+            if (nodep->access().isReadOnly()) {
+                puts(".rd()");
+            } else {
+                puts(".wr()");
+            }
+        }
     }
     void visit(AstAddrOfCFunc* nodep) override {
         // Note: Can be thought to handle more, but this is all that is needed right now

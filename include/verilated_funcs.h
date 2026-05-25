@@ -266,15 +266,15 @@ static inline double VL_ITOR_D_Q(int, QData lhs) VL_PURE {
 double VL_ISTOR_D_W(int lbits, WDataInP const lwp) VL_MT_SAFE;
 static inline double VL_ISTOR_D_I(int lbits, IData lhs) VL_MT_SAFE {
     if (lbits == 32) return static_cast<double>(static_cast<int32_t>(lhs));
-    VlWide<VL_WQ_WORDS_E> lwp;
-    VL_SET_WI(lwp, lhs);
-    return VL_ISTOR_D_W(lbits, lwp);
+    VlWide<VL_WQ_WORDS_E> lw;
+    VL_SET_WI(lw.wr(), lhs);
+    return VL_ISTOR_D_W(lbits, lw.rd());
 }
 static inline double VL_ISTOR_D_Q(int lbits, QData lhs) VL_MT_SAFE {
     if (lbits == 64) return static_cast<double>(static_cast<int64_t>(lhs));
-    VlWide<VL_WQ_WORDS_E> lwp;
-    VL_SET_WQ(lwp, lhs);
-    return VL_ISTOR_D_W(lbits, lwp);
+    VlWide<VL_WQ_WORDS_E> lw;
+    VL_SET_WQ(lw.wr(), lhs);
+    return VL_ISTOR_D_W(lbits, lw.rd());
 }
 // Return IData truncated from double (numeric)
 static inline IData VL_RTOI_I_D(double lhs) VL_PURE { return static_cast<int32_t>(VL_TRUNC(lhs)); }
@@ -1163,19 +1163,19 @@ static inline WDataOutP VL_MULS_WWW(int lbits, WDataOutP owp, WDataInP lwp,
     VlWide<VL_MULS_MAX_WORDS> rwstore;
     const EData lneg = VL_SIGN_E(lbits, lwp[words - 1]);
     if (lneg) {  // Negate lhs
-        VL_NEGATE_W(words, lwstore, lwp);
+        VL_NEGATE_W(words, lwstore.wr(), lwp);
         lwstore[words - 1] &= VL_MASK_E(lbits);  // Clean it
-        lwp = lwstore;
+        lwp = lwstore.rd();
     }
     const EData rneg = VL_SIGN_E(lbits, rwp[words - 1]);
     if (rneg) {  // Negate rhs
-        VL_NEGATE_W(words, rwstore, rwp);
+        VL_NEGATE_W(words, rwstore.wr(), rwp);
         rwstore[words - 1] &= VL_MASK_E(lbits);  // Clean it
-        rwp = rwstore;
+        rwp = rwstore.rd();
     }
     VL_MUL_W(words, owp, lwp, rwp);
-    owp[words - 1] &= VL_MASK_E(
-        lbits);  // Clean.  Note it's ok for the multiply to overflow into the sign bit
+    // Clean.  Note it's ok for the multiply to overflow into the sign bit
+    owp[words - 1] &= VL_MASK_E(lbits);
     if ((lneg ^ rneg) & 1) {  // Negate output (not using NEGATE, as owp==lwp)
         QData carry = 0;
         for (int i = 0; i < words; ++i) {
@@ -1229,12 +1229,12 @@ static inline WDataOutP VL_DIVS_WWW(int lbits, WDataOutP owp, WDataInP lwp,
     VL_DEBUG_IFDEF(assert(lwords <= VL_MULS_MAX_WORDS););
     VlWide<VL_MULS_MAX_WORDS> lwstore;
     VlWide<VL_MULS_MAX_WORDS> rwstore;
-    if (lsign) lwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, lwstore, lwp));
-    if (rsign) rwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, rwstore, rwp));
+    if (lsign) lwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, lwstore.wr(), lwp));
+    if (rsign) rwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, rwstore.wr(), rwp));
     if ((lsign && !rsign) || (!lsign && rsign)) {
         VlWide<VL_MULS_MAX_WORDS> qNoSign;
-        VL_DIV_WWW(lbits, qNoSign, lwp, rwp);
-        _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, owp, qNoSign));
+        VL_DIV_WWW(lbits, qNoSign.wr(), lwp, rwp);
+        _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, owp, qNoSign.rd()));
         return owp;
     }
     return VL_DIV_WWW(lbits, owp, lwp, rwp);
@@ -1247,12 +1247,12 @@ static inline WDataOutP VL_MODDIVS_WWW(int lbits, WDataOutP owp, WDataInP lwp,
     VL_DEBUG_IFDEF(assert(lwords <= VL_MULS_MAX_WORDS););
     VlWide<VL_MULS_MAX_WORDS> lwstore;
     VlWide<VL_MULS_MAX_WORDS> rwstore;
-    if (lsign) lwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, lwstore, lwp));
-    if (rsign) rwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, rwstore, rwp));
+    if (lsign) lwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, lwstore.wr(), lwp));
+    if (rsign) rwp = _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, rwstore.wr(), rwp));
     if (lsign) {  // Only dividend sign matters for modulus
         VlWide<VL_MULS_MAX_WORDS> qNoSign;
-        VL_MODDIV_WWW(lbits, qNoSign, lwp, rwp);
-        _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, owp, qNoSign));
+        VL_MODDIV_WWW(lbits, qNoSign.wr(), lwp, rwp);
+        _vl_clean_inplace_w(lbits, VL_NEGATE_W(lwords, owp, qNoSign.rd()));
         return owp;
     }
     return VL_MODDIV_WWW(lbits, owp, lwp, rwp);
@@ -1482,9 +1482,9 @@ static inline void _vl_insert_WW(WDataOutP iowp, WDataInP const lwp, int hbit, i
 
 static inline void _vl_insert_WQ(WDataOutP iowp, QData ld, int hbit, int lbit,
                                  int rbits = 0) VL_MT_SAFE {
-    VlWide<VL_WQ_WORDS_E> lwp;
-    VL_SET_WQ(lwp, ld);
-    _vl_insert_WW(iowp, lwp, hbit, lbit, rbits);
+    VlWide<VL_WQ_WORDS_E> lw;
+    VL_SET_WQ(lw.wr(), ld);
+    _vl_insert_WW(iowp, lw.rd(), hbit, lbit, rbits);
 }
 
 // EMIT_RULE: VL_REPLICATE:  oclean=clean>width32, dirty<=width32; lclean=clean; rclean==clean;
@@ -2478,9 +2478,9 @@ static inline WDataOutP VL_SHIFTL_WWW(int obits, int lbits, int rbits, WDataOutP
 }
 static inline WDataOutP VL_SHIFTL_WWQ(int obits, int lbits, int rbits, WDataOutP owp,
                                       WDataInP const lwp, QData rd) VL_MT_SAFE {
-    VlWide<VL_WQ_WORDS_E> rwp;
-    VL_SET_WQ(rwp, rd);
-    return VL_SHIFTL_WWW(obits, lbits, rbits, owp, lwp, rwp);
+    VlWide<VL_WQ_WORDS_E> rw;
+    VL_SET_WQ(rw.wr(), rd);
+    return VL_SHIFTL_WWW(obits, lbits, rbits, owp, lwp, rw.rd());
 }
 static inline IData VL_SHIFTL_IIW(int obits, int, int rbits, IData lhs,
                                   WDataInP const rwp) VL_MT_SAFE {
@@ -2556,9 +2556,9 @@ static inline WDataOutP VL_SHIFTR_WWW(int obits, int lbits, int rbits, WDataOutP
 }
 static inline WDataOutP VL_SHIFTR_WWQ(int obits, int lbits, int rbits, WDataOutP owp,
                                       WDataInP const lwp, QData rd) VL_MT_SAFE {
-    VlWide<VL_WQ_WORDS_E> rwp;
-    VL_SET_WQ(rwp, rd);
-    return VL_SHIFTR_WWW(obits, lbits, rbits, owp, lwp, rwp);
+    VlWide<VL_WQ_WORDS_E> rw;
+    VL_SET_WQ(rw.wr(), rd);
+    return VL_SHIFTR_WWW(obits, lbits, rbits, owp, lwp, rw.rd());
 }
 
 static inline IData VL_SHIFTR_IIW(int obits, int, int rbits, IData lhs,
@@ -2646,9 +2646,9 @@ static inline WDataOutP VL_SHIFTRS_WWW(int obits, int lbits, int rbits, WDataOut
 }
 static inline WDataOutP VL_SHIFTRS_WWQ(int obits, int lbits, int rbits, WDataOutP owp,
                                        WDataInP const lwp, QData rd) VL_MT_SAFE {
-    VlWide<VL_WQ_WORDS_E> rwp;
-    VL_SET_WQ(rwp, rd);
-    return VL_SHIFTRS_WWW(obits, lbits, rbits, owp, lwp, rwp);
+    VlWide<VL_WQ_WORDS_E> rw;
+    VL_SET_WQ(rw.wr(), rd);
+    return VL_SHIFTRS_WWW(obits, lbits, rbits, owp, lwp, rw.rd());
 }
 static inline IData VL_SHIFTRS_IIW(int obits, int lbits, int rbits, IData lhs,
                                    WDataInP const rwp) VL_PURE {
@@ -2671,14 +2671,14 @@ static inline QData VL_SHIFTRS_QQW(int obits, int lbits, int rbits, QData lhs,
     return VL_SHIFTRS_QQI(obits, lbits, 32, lhs, rwp[0]);
 }
 static inline IData VL_SHIFTRS_IIQ(int obits, int lbits, int rbits, IData lhs, QData rhs) VL_PURE {
-    VlWide<VL_WQ_WORDS_E> rwp;
-    VL_SET_WQ(rwp, rhs);
-    return VL_SHIFTRS_IIW(obits, lbits, rbits, lhs, rwp);
+    VlWide<VL_WQ_WORDS_E> rw;
+    VL_SET_WQ(rw.wr(), rhs);
+    return VL_SHIFTRS_IIW(obits, lbits, rbits, lhs, rw.rd());
 }
 static inline QData VL_SHIFTRS_QQQ(int obits, int lbits, int rbits, QData lhs, QData rhs) VL_PURE {
-    VlWide<VL_WQ_WORDS_E> rwp;
-    VL_SET_WQ(rwp, rhs);
-    return VL_SHIFTRS_QQW(obits, lbits, rbits, lhs, rwp);
+    VlWide<VL_WQ_WORDS_E> rw;
+    VL_SET_WQ(rw.wr(), rhs);
+    return VL_SHIFTRS_QQW(obits, lbits, rbits, lhs, rw.rd());
 }
 
 //===================================================================
@@ -3555,15 +3555,15 @@ extern std::string VL_CVT_PACK_STR_NW(int lwords, const WDataInP lwp) VL_PURE;
 extern std::string VL_CVT_PACK_STR_ND(const VlQueue<std::string>& q) VL_PURE;
 inline std::string VL_CVT_PACK_STR_NQ(QData lhs) VL_PURE {
     VlWide<VL_WQ_WORDS_E> lw;
-    VL_SET_WQ(lw, lhs);
-    return VL_CVT_PACK_STR_NW(VL_WQ_WORDS_E, lw);
+    VL_SET_WQ(lw.wr(), lhs);
+    return VL_CVT_PACK_STR_NW(VL_WQ_WORDS_E, lw.rd());
 }
 inline std::string VL_CVT_PACK_STR_NN(const std::string& lhs) VL_PURE { return lhs; }
 inline std::string& VL_CVT_PACK_STR_NN(std::string& lhs) VL_PURE { return lhs; }
 inline std::string VL_CVT_PACK_STR_NI(IData lhs) VL_PURE {
     VlWide<VL_WQ_WORDS_E> lw;
-    VL_SET_WI(lw, lhs);
-    return VL_CVT_PACK_STR_NW(1, lw);
+    VL_SET_WI(lw.wr(), lhs);
+    return VL_CVT_PACK_STR_NW(1, lw.rd());
 }
 inline std::string VL_CONCATN_NNN(const std::string& lhs, const std::string& rhs) VL_PURE {
     return lhs + rhs;
@@ -3602,39 +3602,39 @@ extern void VL_TIMEFORMAT_IINI(bool hasUnits, int units, bool hasPrecision, int 
                                VerilatedContext* contextp) VL_MT_SAFE;
 extern IData VL_VALUEPLUSARGS_INW(int rbits, const std::string& ld, WDataOutP rwp) VL_MT_SAFE;
 inline IData VL_VALUEPLUSARGS_IND(int rbits, const std::string& ld, double& rdr) VL_MT_SAFE {
-    VlWide<2> rwp;
-    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rwp);
-    if (got) rdr = VL_CVT_D_Q(VL_SET_QW(rwp));
+    VlWide<2> rw;
+    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rw.wr());
+    if (got) rdr = VL_CVT_D_Q(VL_SET_QW(rw.rd()));
     return got;
 }
 inline IData VL_VALUEPLUSARGS_INI(int rbits, const std::string& ld, CData& rdr) VL_MT_SAFE {
-    VlWide<2> rwp;
-    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rwp);
-    if (got) rdr = rwp[0];
+    VlWide<2> rw;
+    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rw.wr());
+    if (got) rdr = rw[0];
     return got;
 }
 inline IData VL_VALUEPLUSARGS_INI(int rbits, const std::string& ld, SData& rdr) VL_MT_SAFE {
-    VlWide<2> rwp;
-    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rwp);
-    if (got) rdr = rwp[0];
+    VlWide<2> rw;
+    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rw.wr());
+    if (got) rdr = rw[0];
     return got;
 }
 inline IData VL_VALUEPLUSARGS_INI(int rbits, const std::string& ld, IData& rdr) VL_MT_SAFE {
-    VlWide<2> rwp;
-    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rwp);
-    if (got) rdr = rwp[0];
+    VlWide<2> rw;
+    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rw.wr());
+    if (got) rdr = rw[0];
     return got;
 }
 inline IData VL_VALUEPLUSARGS_INQ(int rbits, const std::string& ld, QData& rdr) VL_MT_SAFE {
-    VlWide<2> rwp;
-    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rwp);
-    if (got) rdr = VL_SET_QW(rwp);
+    VlWide<2> rw;
+    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rw.wr());
+    if (got) rdr = VL_SET_QW(rw.rd());
     return got;
 }
 inline IData VL_VALUEPLUSARGS_INQ(int rbits, const std::string& ld, double& rdr) VL_MT_SAFE {
-    VlWide<2> rwp;
-    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rwp);
-    if (got) rdr = VL_CVT_D_Q(VL_SET_QW(rwp));
+    VlWide<2> rw;
+    const IData got = VL_VALUEPLUSARGS_INW(rbits, ld, rw.wr());
+    if (got) rdr = VL_CVT_D_Q(VL_SET_QW(rw.rd()));
     return got;
 }
 extern IData VL_VALUEPLUSARGS_INN(int, const std::string& ld, std::string& rdr) VL_MT_SAFE;
