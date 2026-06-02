@@ -18,6 +18,7 @@
 
 #include "V3Assert.h"
 
+#include "V3Ast.h"
 #include "V3AstUserAllocator.h"
 #include "V3Stats.h"
 
@@ -150,7 +151,7 @@ class AssertVisitor final : public VNVisitor {
     bool m_inRestrict = false;  // True inside restrict assertion
     AstNode* m_passsp = nullptr;  // Current pass statement
     AstNode* m_failsp = nullptr;  // Current fail statement
-    AstFinal* m_finalp = nullptr;  // Current final block
+    AstFinal* m_finalp = nullptr;  // 'final' block for assertion lowering
     // Map from (expression, senTree) to AstAlways that computes delayed values of the expression
     std::unordered_map<VNRef<AstNodeExpr>, std::unordered_map<VNRef<AstSenTree>, AstAlways*>>
         m_modExpr2Sen2DelayedAlwaysp;
@@ -287,34 +288,28 @@ class AssertVisitor final : public VNVisitor {
         return newp;
     }
 
-    static AstIf* assertCond(const AstNodeCoverOrAssert* nodep, AstNodeExpr* propp,
-                             AstNode* passsp, AstNode* failsp) {
-        AstIf* const ifp = new AstIf{nodep->fileline(), propp, passsp, failsp};
-        // It's more LIKELY that we'll take the nullptr if clause
-        // than the sim-killing else clause:
-        ifp->branchPred(VBranchPred::BP_LIKELY);
-        ifp->isBoundsCheck(true);  // To avoid LATCH warning
-        return ifp;
-    }
-
     AstNode* assertBody(const AstNodeCoverOrAssert* nodep, AstNode* propp, AstNode* passsp,
                         AstNode* failsp) {
+        FileLine* const flp = nodep->fileline();
         AstNode* bodyp = nullptr;
         if (AstPExpr* const pexprp = VN_CAST(propp, PExpr)) {
-            AstFork* const forkp = new AstFork{nodep->fileline(), VJoinType::JOIN_NONE};
+            AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
             forkp->addForksp(pexprp->bodyp()->unlinkFrBack());
             if (AstNodeStmt* const finalp = pexprp->finalp()) {
                 if (!m_finalp) {
-                    m_finalp = new AstFinal{m_modp->fileline(), finalp->unlinkFrBack()};
+                    m_finalp = new AstFinal{m_modp->fileline(), nullptr};
                     m_modp->addStmtsp(m_finalp);
-                } else {
-                    m_finalp->addStmtsp(finalp->unlinkFrBack());
                 }
+                m_finalp->addStmtsp(finalp->unlinkFrBack());
             }
             VL_DO_DANGLING2(pushDeletep(pexprp), pexprp, propp);
             bodyp = forkp;
         } else {
-            bodyp = assertCond(nodep, VN_AS(propp, NodeExpr), passsp, failsp);
+            AstIf* const ifp = new AstIf{flp, VN_AS(propp, NodeExpr), passsp, failsp};
+            // It's more LIKELY that we'll take the 'pass' clause than terminating 'else' clause.
+            ifp->branchPred(VBranchPred::BP_LIKELY);
+            ifp->isBoundsCheck(true);  // To avoid LATCH warning
+            bodyp = ifp;
         }
         return newIfAssertOn(bodyp, nodep->directive(), nodep->userType());
     }
@@ -322,13 +317,14 @@ class AssertVisitor final : public VNVisitor {
     AstNodeStmt* newFireAssertUnchecked(const AstNodeStmt* nodep, const string& message,
                                         AstNodeExpr* exprsp = nullptr) {
         // Like newFireAssert() but omits the asserts-on check
+        FileLine* const flp = nodep->fileline();
         AstDisplay* const dispp
-            = new AstDisplay{nodep->fileline(), VDisplayType::DT_ERROR, message, nullptr, nullptr};
+            = new AstDisplay{flp, VDisplayType::DT_ERROR, message, nullptr, nullptr};
         dispp->fmtp()->timeunit(m_modp->timeunit());
         AstNodeStmt* const bodysp = dispp;
         replaceDisplay(dispp, "%%Error");  // Convert to standard DISPLAY format
         if (exprsp) dispp->fmtp()->exprsp()->addNext(exprsp);
-        if (v3Global.opt.stopFail()) bodysp->addNext(new AstStop{nodep->fileline(), false});
+        if (v3Global.opt.stopFail()) bodysp->addNext(new AstStop{flp, false});
         return bodysp;
     }
 
@@ -516,60 +512,53 @@ class AssertVisitor final : public VNVisitor {
     void visit(AstIf* nodep) override {
         if (nodep->user1SetOnce()) return;
         if (nodep->uniquePragma() || nodep->unique0Pragma()) {
+            FileLine* const flp = nodep->fileline();
             const AstNodeIf* ifp = nodep;
             AstNodeExpr* propp = nullptr;
             bool hasDefaultElse = false;
-            do {
-                // If this statement ends with 'else if', then nextIf will point to the
-                // nextIf statement.  Otherwise it will be null.
-                const AstNodeIf* const nextifp = dynamic_cast<AstNodeIf*>(ifp->elsesp());
+            for (AstNodeIf *ifp = nodep, *nextifp = nullptr; ifp; ifp = nextifp) {
+                // If this statement ends with 'else if', then nextifp will
+                // point to that 'if'statement.  Otherwise it will be null.
+                nextifp = VN_CAST(ifp->elsesp(), NodeIf);
+
+                // Recurse into the condition
                 iterateAndNextNull(ifp->condp());
+
+                // Build a bitmask of the true predicates
+                AstNodeExpr* const predp = ifp->condp()->cloneTreePure(false);
+                propp = propp ? new AstConcat{flp, predp, propp} : predp;
 
                 // Recurse into the true case.
                 iterateAndNextNull(ifp->thensp());
 
-                // If the last else is not an else if, recurse into that too.
-                if (ifp->elsesp() && !nextifp) {  //
+                // If the last else is not an else if
+                if (ifp->elsesp() && !nextifp) {
+                    // Recurse into that too.
                     iterateAndNextNull(ifp->elsesp());
+                    // Record if this ends with an 'else' that does not have an if
+                    hasDefaultElse = true;
                 }
+            }
 
-                // Build a bitmask of the true predicates
-                AstNodeExpr* const predp = ifp->condp()->cloneTreePure(false);
-                if (propp) {
-                    propp = new AstConcat{nodep->fileline(), predp, propp};
-                } else {
-                    propp = predp;
-                }
+            // Expression to check if the predicates are unique. If this chain ends with an
+            // 'else', then all predicates are allowed to be false.
+            AstNodeExpr* const oneHotp
+                = (nodep->unique0Pragma() || hasDefaultElse)
+                      ? static_cast<AstNodeExpr*>(new AstOneHot0{flp, propp})
+                      : static_cast<AstNodeExpr*>(new AstOneHot{flp, propp});
 
-                // Record if this ends with an 'else' that does not have an if
-                if (ifp->elsesp() && !nextifp) hasDefaultElse = true;
-
-                ifp = nextifp;
-            } while (ifp);
-
-            AstIf* const newifp = nodep->cloneTree(false);
-            const bool allow_none = nodep->unique0Pragma();
-
-            // Empty case means no property
-            if (!propp) propp = new AstConst{nodep->fileline(), AstConst::BitFalse{}};
-
-            // Note: if this ends with an 'else', then we don't need to validate that one of the
-            // predicates evaluates to true.
-            AstNodeExpr* const ohot
-                = ((allow_none || hasDefaultElse)
-                       ? static_cast<AstNodeExpr*>(new AstOneHot0{nodep->fileline(), propp})
-                       : static_cast<AstNodeExpr*>(new AstOneHot{nodep->fileline(), propp}));
+            // Replace node with conditional to check predicates
+            AstIf* const checkifp = new AstIf{flp, oneHotp};
+            checkifp->isBoundsCheck(true);  // To avoid LATCH warning
+            checkifp->branchPred(VBranchPred::BP_LIKELY);
+            nodep->replaceWith(checkifp);
+            // Put the original back in the 'then' branch
+            checkifp->addThensp(nodep);
+            // Fire assertion in the 'else' branch
             const VAssertType assertType
                 = nodep->uniquePragma() ? VAssertType::UNIQUE : VAssertType::UNIQUE0;
-            AstIf* const checkifp
-                = new AstIf{nodep->fileline(), new AstLogNot{nodep->fileline(), ohot},
-                            newFireAssert(nodep, VAssertDirectiveType::VIOLATION_IF, assertType,
-                                          "'unique if' statement violated"),
-                            newifp};
-            checkifp->isBoundsCheck(true);  // To avoid LATCH warning
-            checkifp->branchPred(VBranchPred::BP_UNLIKELY);
-            nodep->replaceWith(checkifp);
-            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+            checkifp->addElsesp(newFireAssert(nodep, VAssertDirectiveType::VIOLATION_IF,
+                                              assertType, "'unique if' statement violated"));
         } else {
             iterateChildren(nodep);
         }
@@ -578,115 +567,116 @@ class AssertVisitor final : public VNVisitor {
     //========== Case assertions
     void visit(AstCase* nodep) override {
         iterateChildren(nodep);
-        if (!nodep->user1SetOnce()) {
-            bool has_default = false;
-            for (AstCaseItem* itemp = nodep->itemsp(); itemp;
-                 itemp = VN_AS(itemp->nextp(), CaseItem)) {
-                if (itemp->isDefault()) has_default = true;
-            }
-            const AstNodeDType* exprDtypep = nodep->exprp()->dtypep()->skipRefp();
+        if (nodep->user1SetOnce()) return;
 
-            VAssertType assertType = VAssertType::INTERNAL;
-            if (nodep->priorityPragma()) {
-                assertType = VAssertType::PRIORITY;
-            } else if (nodep->uniquePragma()) {
-                assertType = VAssertType::UNIQUE;
-            } else if (nodep->unique0Pragma()) {
-                assertType = VAssertType::UNIQUE0;
-            }
+        bool has_default = false;
+        for (AstCaseItem* itemp = nodep->itemsp(); itemp;
+             itemp = VN_AS(itemp->nextp(), CaseItem)) {
+            if (itemp->isDefault()) has_default = true;
+        }
+        const AstNodeDType* exprDtypep = nodep->exprp()->dtypep()->skipRefp();
 
-            string valFmt;
-            if (exprDtypep->isIntegralOrPacked())
-                valFmt = " for '" + cvtToStr(exprDtypep->widthMin()) + "'h%X'";
-            if (nodep->fullPragma() || nodep->priorityPragma()) {
-                // Need to add a default if there isn't one already
-                ++m_statAsFull;
-                if (!has_default) {
-                    nodep->addItemsp(new AstCaseItem{
-                        nodep->fileline(), nullptr /*DEFAULT*/,
-                        newFireAssert(nodep, VAssertDirectiveType::VIOLATION_CASE, assertType,
-                                      nodep->pragmaString() + ", but non-match found" + valFmt,
-                                      valFmt.empty() ? nullptr
-                                                     : nodep->exprp()->cloneTreePure(false))});
-                }
+        VAssertType assertType = VAssertType::INTERNAL;
+        if (nodep->priorityPragma()) {
+            assertType = VAssertType::PRIORITY;
+        } else if (nodep->uniquePragma()) {
+            assertType = VAssertType::UNIQUE;
+        } else if (nodep->unique0Pragma()) {
+            assertType = VAssertType::UNIQUE0;
+        }
+
+        string valFmt;
+        if (exprDtypep->isIntegralOrPacked())
+            valFmt = " for '" + cvtToStr(exprDtypep->widthMin()) + "'h%X'";
+
+        if (nodep->fullPragma() || nodep->priorityPragma()) {
+            // Need to add a default if there isn't one already
+            ++m_statAsFull;
+            if (!has_default) {
+                nodep->addItemsp(new AstCaseItem{
+                    nodep->fileline(), nullptr /*DEFAULT*/,
+                    newFireAssert(nodep, VAssertDirectiveType::VIOLATION_CASE, assertType,
+                                  nodep->pragmaString() + ", but non-match found" + valFmt,
+                                  valFmt.empty() ? nullptr
+                                                 : nodep->exprp()->cloneTreePure(false))});
             }
-            if (nodep->parallelPragma() || nodep->uniquePragma() || nodep->unique0Pragma()) {
-                // Need to check that one, and only one of the case items match at any moment
-                // If there's a default, we allow none to match, else exactly one must match
-                ++m_statAsFull;
-                if (!has_default && !nodep->itemsp()) {
-                    // Not parallel, but harmlessly so.
-                } else {
-                    AstNodeExpr* propp = nullptr;
-                    for (AstCaseItem* itemp = nodep->itemsp(); itemp;
-                         itemp = VN_AS(itemp->nextp(), CaseItem)) {
-                        AstNodeExpr* itembitp = nullptr;
-                        for (AstNodeExpr* icondp = itemp->condsp(); icondp;
-                             icondp = VN_AS(icondp->nextp(), NodeExpr)) {
-                            AstNodeExpr* onep;
-                            if (AstInsideRange* const rcondp = VN_CAST(icondp, InsideRange)) {
-                                onep = rcondp->newAndFromInside(
-                                    nodep->exprp()->cloneTreePure(true),
-                                    rcondp->lhsp()->cloneTreePure(true),
-                                    rcondp->rhsp()->cloneTreePure(true));
-                            } else if (nodep->casex() || nodep->casez() || nodep->caseInside()) {
-                                onep = AstEqWild::newTyped(itemp->fileline(),
-                                                           nodep->exprp()->cloneTreePure(false),
-                                                           icondp->cloneTreePure(false));
-                            } else {
-                                onep = AstEq::newTyped(icondp->fileline(),
+        }
+
+        if (nodep->parallelPragma() || nodep->uniquePragma() || nodep->unique0Pragma()) {
+            // Need to check that one, and only one of the case items match at any moment
+            // If there's a default, we allow none to match, else exactly one must match
+            ++m_statAsFull;
+            if (!has_default && !nodep->itemsp()) {
+                // Not parallel, but harmlessly so.
+            } else {
+                AstNodeExpr* propp = nullptr;
+                for (AstCaseItem* itemp = nodep->itemsp(); itemp;
+                     itemp = VN_AS(itemp->nextp(), CaseItem)) {
+                    AstNodeExpr* itembitp = nullptr;
+                    for (AstNodeExpr* icondp = itemp->condsp(); icondp;
+                         icondp = VN_AS(icondp->nextp(), NodeExpr)) {
+                        AstNodeExpr* onep;
+                        if (AstInsideRange* const rcondp = VN_CAST(icondp, InsideRange)) {
+                            onep = rcondp->newAndFromInside(nodep->exprp()->cloneTreePure(true),
+                                                            rcondp->lhsp()->cloneTreePure(true),
+                                                            rcondp->rhsp()->cloneTreePure(true));
+                        } else if (nodep->casex() || nodep->casez() || nodep->caseInside()) {
+                            onep = AstEqWild::newTyped(itemp->fileline(),
                                                        nodep->exprp()->cloneTreePure(false),
                                                        icondp->cloneTreePure(false));
-                            }
-                            // OR together all conditions within the same case item
-                            if (onep) {
-                                if (itembitp) {
-                                    itembitp = new AstOr{icondp->fileline(), onep, itembitp};
-                                } else {
-                                    itembitp = onep;
-                                }
-                            }
+                        } else {
+                            onep = AstEq::newTyped(icondp->fileline(),
+                                                   nodep->exprp()->cloneTreePure(false),
+                                                   icondp->cloneTreePure(false));
                         }
-                        if (itembitp) {
-                            if (propp) {
-                                propp = new AstConcat{itemp->fileline(), itembitp, propp};
+                        // OR together all conditions within the same case item
+                        if (onep) {
+                            if (itembitp) {
+                                itembitp = new AstOr{icondp->fileline(), onep, itembitp};
                             } else {
-                                propp = itembitp;
+                                itembitp = onep;
                             }
                         }
                     }
-                    // Empty case means no property
-                    if (!propp) propp = new AstConst{nodep->fileline(), AstConst::BitFalse{}};
-                    const bool allow_none = has_default || nodep->unique0Pragma();
-                    // The following assertion looks as below.
-                    // if (!$onehot(propp)) begin
-                    //     if (propp == '0) begin if (!allow_none) $error("none match"); end
-                    //     else $error("multiple match");
-                    // end
-                    AstNodeExpr* const ohot = new AstOneHot{nodep->fileline(), propp};
-                    AstConst* const zero = new AstConst{
-                        nodep->fileline(), AstConst::WidthedValue{}, propp->width(), 0};
-                    AstIf* const ohotIfp
-                        = new AstIf{nodep->fileline(), new AstLogNot{nodep->fileline(), ohot}};
-                    AstIf* const zeroIfp = new AstIf{
-                        nodep->fileline(),
-                        new AstEq{nodep->fileline(), propp->cloneTreePure(false), zero}};
-                    AstNodeExpr* const exprp = nodep->exprp();
-                    const string pragmaStr = nodep->pragmaString();
-                    if (!allow_none)
-                        zeroIfp->addThensp(
-                            newFireAssert(nodep, VAssertDirectiveType::VIOLATION_CASE, assertType,
-                                          pragmaStr + ", but none matched" + valFmt,
-                                          valFmt.empty() ? nullptr : exprp->cloneTreePure(false)));
-                    zeroIfp->addElsesp(
-                        newFireAssert(nodep, VAssertDirectiveType::VIOLATION_CASE, assertType,
-                                      pragmaStr + ", but multiple matches found" + valFmt,
-                                      valFmt.empty() ? nullptr : exprp->cloneTreePure(false)));
-                    ohotIfp->addThensp(zeroIfp);
-                    ohotIfp->isBoundsCheck(true);  // To avoid LATCH warning
-                    ohotIfp->branchPred(VBranchPred::BP_UNLIKELY);
-                    nodep->addNotParallelp(ohotIfp);
+                    if (itembitp) {
+                        if (propp) {
+                            propp = new AstConcat{itemp->fileline(), itembitp, propp};
+                        } else {
+                            propp = itembitp;
+                        }
+                    }
                 }
+                // Empty case means no property
+                if (!propp) propp = new AstConst{nodep->fileline(), AstConst::BitFalse{}};
+                const bool allow_none = has_default || nodep->unique0Pragma();
+                // The following assertion looks as below.
+                // if (!$onehot(propp)) begin
+                //     if (propp == '0) begin if (!allow_none) $error("none match"); end
+                //     else $error("multiple match");
+                // end
+                AstNodeExpr* const ohot = new AstOneHot{nodep->fileline(), propp};
+                AstConst* const zero
+                    = new AstConst{nodep->fileline(), AstConst::WidthedValue{}, propp->width(), 0};
+                AstIf* const ohotIfp
+                    = new AstIf{nodep->fileline(), new AstLogNot{nodep->fileline(), ohot}};
+                AstIf* const zeroIfp
+                    = new AstIf{nodep->fileline(),
+                                new AstEq{nodep->fileline(), propp->cloneTreePure(false), zero}};
+                AstNodeExpr* const exprp = nodep->exprp();
+                const string pragmaStr = nodep->pragmaString();
+                if (!allow_none)
+                    zeroIfp->addThensp(
+                        newFireAssert(nodep, VAssertDirectiveType::VIOLATION_CASE, assertType,
+                                      pragmaStr + ", but none matched" + valFmt,
+                                      valFmt.empty() ? nullptr : exprp->cloneTreePure(false)));
+                zeroIfp->addElsesp(
+                    newFireAssert(nodep, VAssertDirectiveType::VIOLATION_CASE, assertType,
+                                  pragmaStr + ", but multiple matches found" + valFmt,
+                                  valFmt.empty() ? nullptr : exprp->cloneTreePure(false)));
+                ohotIfp->addThensp(zeroIfp);
+                ohotIfp->isBoundsCheck(true);  // To avoid LATCH warning
+                ohotIfp->branchPred(VBranchPred::BP_UNLIKELY);
+                nodep->addNotParallelp(ohotIfp);
             }
         }
     }
@@ -701,12 +691,8 @@ class AssertVisitor final : public VNVisitor {
     //========== Past
     void visit(AstPast* nodep) override {
         iterateChildren(nodep);
-        uint32_t ticks = 1;
-        if (nodep->ticksp()) {
-            UASSERT_OBJ(VN_IS(nodep->ticksp(), Const), nodep,
-                        "Expected constant ticks, checked in V3Width");
-            ticks = VN_AS(nodep->ticksp(), Const)->toUInt();
-        }
+        // If 'ticksp' is present, it must be constant. It was checked in V3Width
+        const uint32_t ticks = nodep->ticksp() ? VN_AS(nodep->ticksp(), Const)->toUInt() : 1;
         UASSERT_OBJ(ticks >= 1, nodep, "0 tick should have been checked in V3Width");
         AstNodeExpr* const exprp = newSampledExpr(nodep->exprp()->unlinkFrBack());
         AstNodeExpr* inp = getPastValue(exprp, nodep->sentreep()->unlinkFrBack(), ticks);
@@ -858,9 +844,6 @@ class AssertVisitor final : public VNVisitor {
         nodep->replaceWith(newp);
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
-    void visit(AstAssert* nodep) override {  //
-        visitAssertionIterate(nodep, nodep->failsp());
-    }
     void visit(AstAssertCtl* nodep) override {
         if (VN_IS(m_modp, Class) || VN_IS(m_modp, Iface)) {
             nodep->v3warn(E_UNSUPPORTED, "Unsupported: assertcontrols in classes or interfaces");
@@ -935,6 +918,10 @@ class AssertVisitor final : public VNVisitor {
         }
         }
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+
+    void visit(AstAssert* nodep) override {  //
+        visitAssertionIterate(nodep, nodep->failsp());
     }
     void visit(AstAssertIntrinsic* nodep) override {  //
         visitAssertionIterate(nodep, nodep->failsp());
