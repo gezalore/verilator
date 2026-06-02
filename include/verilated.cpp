@@ -1910,6 +1910,77 @@ std::string VL_SFORMATF_N_NX(const std::string& format, int argc, ...) VL_MT_SAF
     return t_output;
 }
 
+void VL_SFORMAT_NX(int obits, CData& destr, const char* formatp, int argc, ...) VL_MT_SAFE {
+    static thread_local std::string t_output;  // static only for speed
+    t_output = "";
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(t_output, formatp, argc, ap);
+    va_end(ap);
+
+    _vl_string_to_vint(obits, &destr, t_output.length(), t_output.c_str());
+}
+void VL_SFORMAT_NX(int obits, SData& destr, const char* formatp, int argc, ...) VL_MT_SAFE {
+    static thread_local std::string t_output;  // static only for speed
+    t_output = "";
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(t_output, formatp, argc, ap);
+    va_end(ap);
+
+    _vl_string_to_vint(obits, &destr, t_output.length(), t_output.c_str());
+}
+void VL_SFORMAT_NX(int obits, IData& destr, const char* formatp, int argc, ...) VL_MT_SAFE {
+    static thread_local std::string t_output;  // static only for speed
+    t_output = "";
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(t_output, formatp, argc, ap);
+    va_end(ap);
+
+    _vl_string_to_vint(obits, &destr, t_output.length(), t_output.c_str());
+}
+void VL_SFORMAT_NX(int obits, QData& destr, const char* formatp, int argc, ...) VL_MT_SAFE {
+    static thread_local std::string t_output;  // static only for speed
+    t_output = "";
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(t_output, formatp, argc, ap);
+    va_end(ap);
+
+    _vl_string_to_vint(obits, &destr, t_output.length(), t_output.c_str());
+}
+void VL_SFORMAT_NX(int obits, EData* destp, const char* formatp, int argc, ...) VL_MT_SAFE {
+    static thread_local std::string t_output;  // static only for speed
+    t_output = "";
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(t_output, formatp, argc, ap);
+    va_end(ap);
+
+    _vl_string_to_vint(obits, destp, t_output.length(), t_output.c_str());
+}
+void VL_SFORMAT_NX(int obits_ignored, std::string& output, const char* formatp, int argc,
+                   ...) VL_MT_SAFE {
+    (void)obits_ignored;  // So VL_SFORMAT_NNX function signatures all match
+    std::string temp_output;
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(temp_output, formatp, argc, ap);
+    va_end(ap);
+    output = temp_output;
+}
+std::string VL_SFORMATF_N_NX(const char* formatp, int argc, ...) VL_MT_SAFE {
+    static thread_local std::string t_output;  // static only for speed
+    t_output = "";
+    va_list ap;
+    va_start(ap, argc);
+    _vl_vsformat(t_output, formatp, argc, ap);
+    va_end(ap);
+
+    return t_output;
+}
+
 void VL_WRITEF_NX(const std::string& format, int argc, ...) VL_MT_SAFE {
     static thread_local std::string t_output;  // static only for speed
     t_output = "";

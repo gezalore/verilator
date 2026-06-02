@@ -25,8 +25,11 @@
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
 
+#include "verilatedos.h"
+
 #include "V3Task.h"
 
+#include "V3Ast.h"
 #include "V3Const.h"
 #include "V3Control.h"
 #include "V3EmitCBase.h"
@@ -1405,6 +1408,14 @@ class TaskVisitor final : public VNVisitor {
                         unlinkAndClone(nodep, portp, false);
                         portp->funcLocal(true);
                         cfuncp->addArgsp(portp);
+                        // Pass inputs to DPI imports by const ref, unless fits in a register.
+                        if (cfuncp->dpiImportWrapper() && portp->isReadOnly()) {
+                            AstBasicDType* const basicp
+                                = VN_CAST(portp->dtypep()->skipRefp(), BasicDType);
+                            if (!basicp || basicp->width() >= VL_QUADSIZE) {
+                                portp->direction(VDirection::CONSTREF);
+                            }
+                        }
                     } else {
                         // "Normal" variable, mark inside function
                         portp->funcLocal(true);

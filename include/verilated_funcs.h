@@ -161,6 +161,7 @@ extern IData VL_SSCANF_IQNX(int lbits, QData ld, const std::string& format, int 
 extern IData VL_SSCANF_IWNX(int lbits, WDataInP const lwp, const std::string& format, int argc,
                             ...) VL_MT_SAFE;
 
+// sformat/sformatf with run-time format string
 extern void VL_SFORMAT_NX(int obits, CData& destr, const std::string& format, int argc,
                           ...) VL_MT_SAFE;
 extern void VL_SFORMAT_NX(int obits, SData& destr, const std::string& format, int argc,
@@ -171,6 +172,18 @@ extern void VL_SFORMAT_NX(int obits, QData& destr, const std::string& format, in
                           ...) VL_MT_SAFE;
 extern void VL_SFORMAT_NX(int obits, EData* destp, const std::string& format, int argc,
                           ...) VL_MT_SAFE;
+extern void VL_SFORMAT_NX(int, std::string& output, const std::string& format, int argc,
+                          ...) VL_MT_SAFE;
+extern std::string VL_SFORMATF_N_NX(const std::string& format, int argc, ...) VL_MT_SAFE;
+
+// sformat/sformatf with compile-time known format string
+extern void VL_SFORMAT_NX(int obits, CData& destr, const char* formatp, int argc, ...) VL_MT_SAFE;
+extern void VL_SFORMAT_NX(int obits, SData& destr, const char* formatp, int argc, ...) VL_MT_SAFE;
+extern void VL_SFORMAT_NX(int obits, IData& destr, const char* formatp, int argc, ...) VL_MT_SAFE;
+extern void VL_SFORMAT_NX(int obits, QData& destr, const char* formatp, int argc, ...) VL_MT_SAFE;
+extern void VL_SFORMAT_NX(int obits, EData* destp, const char* formatp, int argc, ...) VL_MT_SAFE;
+extern void VL_SFORMAT_NX(int, std::string& output, const char* formatp, int argc, ...) VL_MT_SAFE;
+extern std::string VL_SFORMATF_N_NX(const char* formatp, int argc, ...) VL_MT_SAFE;
 
 extern void VL_STACKTRACE() VL_MT_SAFE;
 extern std::string VL_STACKTRACE_N() VL_MT_SAFE;
@@ -3668,9 +3681,6 @@ extern void VL_WRITEMEM_N(bool hex, int bits, QData depth, int array_lsb,
                           QData end) VL_MT_SAFE;
 extern IData VL_SSCANF_INNX(int lbits, const std::string& ld, const std::string& format, int argc,
                             ...) VL_MT_SAFE;
-extern void VL_SFORMAT_NX(int obits_ignored, std::string& output, const std::string& format,
-                          int argc, ...) VL_MT_SAFE;
-extern std::string VL_SFORMATF_N_NX(const std::string& format, int argc, ...) VL_MT_SAFE;
 extern void VL_TIMEFORMAT_IINI(bool hasUnits, int units, bool hasPrecision, int precision,
                                bool hasSuffix, const std::string& suffix, bool hasWidth, int width,
                                VerilatedContext* contextp) VL_MT_SAFE;
