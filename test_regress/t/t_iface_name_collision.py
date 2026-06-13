@@ -11,6 +11,6 @@ import vltest_bootstrap
 
 test.scenarios('vlt')
 
-test.lint(verilator_flags2=["--lint-only -Werror-MULTIDRIVEN -Werror-UNOPTFLAT"])
+test.lint(verilator_flags2=["--lint-only -Werror-MULTIDRIVEN"])
 
 test.passes()

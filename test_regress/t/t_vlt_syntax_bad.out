@@ -6,16 +6,16 @@
    11 | tracing_off --file "*" -match "nothing"
       | ^~~~~~~~~~~
 %Error: t/t_vlt_syntax_bad.vlt:13:1: Argument -scope only supported for tracing_on/off
-   13 | lint_off --rule UNOPTFLAT -scope "top*"
+   13 | lint_off --rule WIDTHTRUNC -scope "top*"
       | ^~~~~~~~
 %Error: t/t_vlt_syntax_bad.vlt:14:1: Argument -scope only supported for tracing_on/off_off
-   14 | lint_off --rule UNOPTFLAT -scope "top*" -levels 0
+   14 | lint_off --rule WIDTHTRUNC -scope "top*" -levels 0
       | ^~~~~~~~
 %Error: t/t_vlt_syntax_bad.vlt:15:1: Argument -scope only supported for tracing_on/off
-   15 | lint_on --rule UNOPTFLAT -scope "top*"
+   15 | lint_on --rule WIDTHTRUNC -scope "top*"
       | ^~~~~~~
 %Error: t/t_vlt_syntax_bad.vlt:16:1: Argument -scope only supported for tracing_on/off_off
-   16 | lint_on --rule UNOPTFLAT -scope "top*" -levels 0
+   16 | lint_on --rule WIDTHTRUNC -scope "top*" -levels 0
       | ^~~~~~~
 %Error: t/t_vlt_syntax_bad.vlt:18:1: forceable missing -module
    18 | forceable -module "" -var "net_*"

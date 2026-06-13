@@ -17,8 +17,6 @@ module t_math_synmul_mul (/*AUTOARG*/
   input [31:0] datA;
   input [31:0] datB;
 
-  // verilator lint_off UNOPTFLAT
-
   output reg [64:0] product_d4;
 
   reg [33:0] datA_d1r;

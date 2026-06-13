@@ -10,7 +10,6 @@ module t (
   localparam int NUM_STAGES = 3;
 
   /* verilator lint_off ALWCOMBORDER */
-  /* verilator lint_off UNOPTFLAT */
 
   `define INPUT 256'hbabecafe
 
@@ -28,7 +27,6 @@ module t (
     end
   endgenerate
 
-  /* verilator lint_on UNOPTFLAT */
   /* verilator lint_on ALWCOMBORDER */
 
   always_comb begin

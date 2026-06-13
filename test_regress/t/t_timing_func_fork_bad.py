@@ -11,8 +11,6 @@ import vltest_bootstrap
 
 test.scenarios('linter')
 
-test.compile(fails=True,
-             verilator_flags2=["--binary -Wno-UNOPTFLAT"],
-             expect_filename=test.golden_filename)
+test.compile(fails=True, verilator_flags2=["--binary"], expect_filename=test.golden_filename)
 
 test.passes()
