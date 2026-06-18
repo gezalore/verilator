@@ -548,7 +548,7 @@ class CaseVisitor final : public VNVisitor {
             return;
         }
 
-        // Can optimize as AstDecoder, no other info needed
+        // Can optimize as AstMatchMasked, no other info needed
     }
 
     // Analyze case statement. Updates 'm_case*' members. Reports warnings.
@@ -789,7 +789,7 @@ class CaseVisitor final : public VNVisitor {
         if (clauses.back().first && !provenExhaustive) clauses.emplace_back(nullptr, nullptr);
 
         // Number of entries in decoder table
-        const int decoderEnries = clauses.size();
+        const uint32_t decoderEnries = clauses.size();
 
         // Build the match table: a {matchBits, matchMask} packed pair per clause, shared by all
         // LHSs. Each field is rounded up to a whole EDATA word boundary to avoid bit swizzling
@@ -797,9 +797,9 @@ class CaseVisitor final : public VNVisitor {
         // without templating on the array size.
         const int condWidth = nodep->exprp()->width();
         const int matchWidth = 2 * VL_WORDS_I(condWidth) * VL_EDATASIZE;
-        AstConst* const matchp
-            = new AstConst{flp, AstConst::WidthedValue{}, decoderEnries * matchWidth, 0};
-        for (int i = 0; i < decoderEnries; ++i) {
+        AstConst* const matchp = new AstConst{flp, AstConst::WidthedValue{},
+                                              static_cast<int>(decoderEnries * matchWidth), 0};
+        for (uint32_t i = 0; i < decoderEnries; ++i) {
             const int entryLsb = i * matchWidth;
 
             // If the entry has a condition, use it's match bits and mask
@@ -819,10 +819,10 @@ class CaseVisitor final : public VNVisitor {
         // Build a single value table for all LHSs: one entry per clause, packing each LHS's value
         // at its offset. The entry width is the table packing computed by 'analyzeDecoderPattern'
         // Rounded up to a whole EDATA word boundary to avoid bit swizzling at runtime.
-        const int valueWidth = VL_WORDS_I(m_caseDecoderEntryWidth) * VL_EDATASIZE;
-        AstConst* const valuep
-            = new AstConst{flp, AstConst::WidthedValue{}, decoderEnries * valueWidth, 0};
-        for (int i = 0; i < decoderEnries; ++i) {
+        const uint32_t valueWidth = VL_WORDS_I(m_caseDecoderEntryWidth) * VL_EDATASIZE;
+        AstConst* const valuep = new AstConst{flp, AstConst::WidthedValue{},
+                                              static_cast<int>(decoderEnries * valueWidth), 0};
+        for (uint32_t i = 0; i < decoderEnries; ++i) {
             AstNode* const stmtsp = clauses[i].second;
             for (const LhsRecord& lhsRecord : m_caseDecoderRecords) {
                 AstNodeExpr* const lhsp = lhsRecord.lhsp;
@@ -851,12 +851,15 @@ class CaseVisitor final : public VNVisitor {
         VL_DO_DANGLING(matchp->deleteTree(), matchp);
         VL_DO_DANGLING(valuep->deleteTree(), valuep);
 
-        // The decoder produces one packed entry holding every LHS's value
-        AstNodeExpr* const indexp = nodep->exprp()->cloneTreePure(false);
-        AstDecoder* const decoderp = new AstDecoder{flp, indexp, matchVscp, valueVscp};
-        decoderp->dtypeSetLogicSized(m_caseDecoderEntryWidth, VSigning::UNSIGNED);
+        // AstMatchMasked produces the index of the matching entry
+        AstNodeExpr* const valueRefp = new AstVarRef{flp, valueVscp, VAccess::READ};
+        AstNodeExpr* const caseExprp = nodep->exprp()->cloneTreePure(false);
+        AstMatchMasked* const decoderp = new AstMatchMasked{flp, caseExprp, matchVscp};
+        AstNodeExpr* const indexp = new AstMul{flp, new AstConst{flp, valueWidth}, decoderp};
+        AstSel* const selp
+            = new AstSel{flp, valueRefp, indexp, static_cast<int>(m_caseDecoderEntryWidth)};
 
-        return connectDecoderOutputs(nodep, decoderp, "__VcaseDecoderOut");
+        return connectDecoderOutputs(nodep, selp, "__VcaseDecoderOut");
     }
 
     // TODO: should return AstNodeStmt after #6280

@@ -3020,9 +3020,9 @@ class ConstVisitor final : public VNVisitor {
     }
     void visit(AstClassOrPackageRef* nodep) override { iterateChildren(nodep); }
 
-    void visit(AstDecoder* nodep) override {
+    void visit(AstMatchMasked* nodep) override {
         // Do not iterate the tables, they must be constant pool entries
-        iterate(nodep->indexp());
+        iterate(nodep->lhsp());
         // TODO: constant fold
     }
 
