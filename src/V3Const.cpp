@@ -1385,6 +1385,36 @@ class ConstVisitor final : public VNVisitor {
         // commonly appears after V3Expand and the simplification in matchMaskedOr. Similarly,
         // drop redundant masking of left shift result. E.g.: 0xff000000 & ((uint32_t)a << 24).
 
+        // If the mask selects only bits that the RHS forces to zero, the whole AND is zero.
+        // E.g. 0x1f & (a << 5) -> 0, and 0x1f & (160 * a) -> 0 (160 is a multiple of 32). This
+        // commonly appears after V3Expand lowers a word-aligned variable bit select.
+        const AstConst* const maskp = VN_AS(nodep->lhsp(), Const);
+        const uint32_t maskBits = maskp->num().mostSetBitP1();  // Number of significant mask bits
+        if (maskBits != 0 && maskBits <= 32) {
+            bool allZeroed = false;
+            // 'a << S' forces the low S bits to zero (V3Expand may use the overflow variant)
+            AstNodeExpr* shiftAmountp = nullptr;
+            if (const AstShiftL* const shiftp = VN_CAST(nodep->rhsp(), ShiftL)) {
+                shiftAmountp = shiftp->rhsp();
+            } else if (const AstShiftLOvr* const shiftp = VN_CAST(nodep->rhsp(), ShiftLOvr)) {
+                shiftAmountp = shiftp->rhsp();
+            }
+            if (shiftAmountp) {
+                const AstConst* const scp = VN_CAST(shiftAmountp, Const);
+                allZeroed = scp && !scp->num().isFourState() && scp->num().toUInt() >= maskBits;
+            } else if (const AstMul* const mulp = VN_CAST(nodep->rhsp(), Mul)) {
+                // 'C * a' has its low N bits zero if C is a multiple of 2^N
+                const AstConst* cp = VN_CAST(mulp->lhsp(), Const);
+                if (!cp) cp = VN_CAST(mulp->rhsp(), Const);
+                const uint32_t lowMask = (maskBits == 32) ? 0xffffffffU : ((1U << maskBits) - 1);
+                allZeroed = cp && !cp->num().isFourState() && (cp->num().toUInt() & lowMask) == 0;
+            }
+            if (allZeroed) {
+                VL_DO_DANGLING(replaceZero(nodep), nodep);
+                return true;
+            }
+        }
+
         const auto checkMask = [nodep, this](const V3Number& mask) -> bool {
             const AstConst* const constp = VN_AS(nodep->lhsp(), Const);
             if (constp->num().isCaseEq(mask)) {
