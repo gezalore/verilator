@@ -6352,8 +6352,7 @@ public:
 // === AstNodeVarRef ===
 class AstVarRef final : public AstNodeVarRef {
     // A reference to a variable (lvalue or rvalue)
-    std::string m_name;  // Name of varref, though name() favors varp()->namep()
-                         // if non-null pointer (e.g.: 'this')
+    std::unique_ptr<std::string> m_namep;  // varp() or m_namep must be null
 public:
     // This form only allowed post-link because output/wire compression may
     // lead to deletion of AstVar's
@@ -6362,10 +6361,12 @@ public:
                      const VAccess& access);
     // This form only allowed post-link (see above)
     inline AstVarRef(FileLine* fl, AstVarScope* varscp, const VAccess& access);
+    AstVarRef(const AstVarRef& other)
+        : AstNodeVarRef{other}
+        , m_namep{other.m_namep ? std::make_unique<std::string>(*other.m_namep) : nullptr} {}
     ASTGEN_MEMBERS_AstVarRef;
-    std::string nameThis() const { return m_name; }
     inline string name() const override;  // * = Var name
-    void name(const string& name) override { m_name = name; }
+    void name(const string& name) override { m_namep = name.empty() ? nullptr : std::make_unique<std::string>(name); }
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     const char* broken() const override;
@@ -6377,6 +6378,8 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     bool cleanOut() const override { return true; }
 };
+// static_assert(sizeof(AstVarRef) == 216, "E");
+// static_assert(sizeof(std::string) == 32, "Expected string to be 24 bytes");
 class AstVarXRef final : public AstNodeVarRef {
     // A VarRef to something in another module before AstScope.
     // Includes pin on a cell, as part of a ASSIGN statement to connect I/Os until AstScope

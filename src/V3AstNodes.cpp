@@ -3215,8 +3215,10 @@ void AstVarRef::dump(std::ostream& str) const {
 }
 void AstVarRef::dumpJson(std::ostream& str) const { dumpJsonGen(str); }
 const char* AstVarRef::broken() const {
-    // Even after assertDTypesResolved(), V3Scope will set varp() to null, but name won't be ""
-    BROKEN_RTN(!varp() && name().empty());
+    // Either 'varp()' must be null, or 'm_name' must be empty, that is:
+    // If 'varp()' is set, don't waste memory on the 'm_name' string,
+    // Likewise, if 'varp()' is null, 'm_name' must be set.
+    BROKEN_RTN((!!varp()) != !m_namep);
     return nullptr;
 }
 bool AstVarRef::sameNode(const AstNode* samep) const { return sameNode(VN_DBG_AS(samep, VarRef)); }

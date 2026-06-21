@@ -172,11 +172,7 @@ AstMatchMasked::AstMatchMasked(FileLine* fl, AstNodeExpr* lhsp, AstVarScope* mat
 
 AstVarRef::AstVarRef(FileLine* fl, AstVar* varp, const VAccess& access)
     : ASTGEN_SUPER_VarRef(fl, varp, access) {
-    if (v3Global.assertDTypesResolved()) {
-        UASSERT_OBJ(varp, this, "Require non-null varp post resolution");
-    } else if (varp) {
-        m_name = varp->name();
-    }
+    UASSERT_OBJ(varp, this, "Require non-null varp"); // Can be unlinked later though
 }
 AstVarRef::AstVarRef(FileLine* fl, AstNodeModule* pkgp, AstVar* varp, const VAccess& access)
     : AstVarRef{fl, varp, access} {
@@ -188,7 +184,7 @@ AstVarRef::AstVarRef(FileLine* fl, AstVarScope* varscp, const VAccess& access)
     varScopep(varscp);
 }
 
-string AstVarRef::name() const { return varp() ? varp()->name() : nameThis(); }
+string AstVarRef::name() const { return varp() ? varp()->name() : *m_namep; }
 
 bool AstVarRef::sameNode(const AstVarRef* samep) const {
     if (varScopep()) return (varScopep() == samep->varScopep() && access() == samep->access());

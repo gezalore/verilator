@@ -3479,6 +3479,9 @@ public:
             nodep->foreachLink([&](AstNode** const linkpp, const char* namep) {
                 if (*linkpp && (*linkpp)->user3()) {
                     UINFO(9, "clear   link " << namep << " on " << nodep);
+                    if (AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
+                        if (*linkpp == refp->varp()) refp->name(refp->varp()->name());
+                    }
                     *linkpp = nullptr;
                     UINFO(9, "cleared link " << namep << " on " << nodep);
                 }
