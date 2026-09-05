@@ -131,6 +131,7 @@ void V3DfgPasses::removeSelects(DfgGraph& dfg, V3DfgRemoveSelectsContext& ctx) {
         if (selp->fromp()->dtype() == dtype) {
             ++ctx.m_removedFullWidth;
             selp->replaceWith(selp->fromp());
+            VL_DO_DANGLING(selp->unlinkDelete(dfg), selp);
             continue;
         }
 
@@ -145,44 +146,59 @@ void V3DfgPasses::removeSelects(DfgGraph& dfg, V3DfgRemoveSelectsContext& ctx) {
         const uint32_t lsb = selp->lsb();
         const uint32_t msb = lsb + selp->width() - 1;
 
+        const auto replaceWithSel = [&](DfgVertex* fromp, uint32_t newLsb) {
+            DfgSel* const newSelp = new DfgSel{dfg, flp, dtype};
+            newSelp->lsb(newLsb);
+            newSelp->fromp(fromp);
+            selp->replaceWith(newSelp);
+            VL_DO_DANGLING(selp->unlinkDelete(dfg), selp);
+        };
+
         // If driven whole, select from the driver
         if (!srcp->is<DfgSplicePacked>()) {
             ++ctx.m_replacedWithSelFromFull;
-            DfgSel* const newSelp = new DfgSel{dfg, flp, dtype};
-            newSelp->lsb(lsb);
-            newSelp->fromp(srcp);
-            selp->replaceWith(newSelp);
+            replaceWithSel(srcp, lsb);
             continue;
         }
 
-        // Otherwise attemt to select from the partial driver
+        // Otherwise attempt to select from the partial driver, or the default driver
         DfgSplicePacked* const splicep = srcp->as<DfgSplicePacked>();
         DfgVertex* driverp = nullptr;
         uint32_t driverLsb = 0;
+        bool useDefault = varp->defaultp();
         splicep->foreachDriver([&](DfgVertex& src, const uint32_t dLsb) {
             const uint32_t dMsb = dLsb + src.width() - 1;
+            // Note whether it overlaps the searched bit range so default cannot be used
+            if (dLsb <= msb && lsb <= dMsb) useDefault = false;
             // If it does not cover the whole searched bit range, move on
             if (lsb < dLsb || dMsb < msb) return false;
-            // Save the driver
+            // Save the driver that covers the whole searched range
             driverp = &src;
             driverLsb = dLsb;
             return true;
         });
-        if (!driverp) continue;
 
-        // If partial driver is the whole thing we are looking for, just replace with the driver
-        if (driverp->dtype() == dtype) {
-            ++ctx.m_replacedWithPart;
-            selp->replaceWith(driverp);
+        // If a single driver covers the searched range
+        if (driverp) {
+            // If partial driver is the whole thing we are looking for, just replace with that
+            if (driverp->dtype() == dtype) {
+                ++ctx.m_replacedWithPart;
+                selp->replaceWith(driverp);
+                VL_DO_DANGLING(selp->unlinkDelete(dfg), selp);
+                continue;
+            }
+
+            // Otherwise create a new select from the partial driver
+            ++ctx.m_replacedWithSelFromPart;
+            replaceWithSel(driverp, lsb - driverLsb);
             continue;
         }
 
-        // Otherwise create a new select from the partial driver
-        ++ctx.m_replacedWithSelFromPart;
-        DfgSel* const newSelp = new DfgSel{dfg, flp, dtype};
-        newSelp->lsb(lsb - driverLsb);
-        newSelp->fromp(driverp);
-        selp->replaceWith(newSelp);
+        // If the default driver is responsible for the searched range, select from it
+        if (useDefault) {
+            ++ctx.m_replacedWithSelFromDefault;
+            replaceWithSel(varp->defaultp(), lsb);
+        }
     }
 }
 

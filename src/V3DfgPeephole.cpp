@@ -1164,8 +1164,12 @@ class V3DfgPeephole final : public DfgVisitor {
                     DfgSplicePacked* splicep = varp->srcp()->as<DfgSplicePacked>();
                     DfgVertex* driverp = nullptr;
                     uint32_t driverLsb = 0;
+                    bool useDefault = varp->defaultp();
                     splicep->foreachDriver([&](DfgVertex& src, const uint32_t dLsb) {
                         const uint32_t dMsb = dLsb + src.width() - 1;
+                        // Note whether it overlaps the searched bit range so default cannot be
+                        // used
+                        if (dLsb <= msb && lsb <= dMsb) useDefault = false;
                         // If it does not cover the whole searched bit range, move on
                         if (lsb < dLsb || dMsb < msb) return false;
                         // Save the driver
@@ -1177,6 +1181,12 @@ class V3DfgPeephole final : public DfgVisitor {
                         APPLYING(PUSH_SEL_THROUGH_SPLICE) {
                             fromp = driverp;
                             lsb -= driverLsb;
+                            continue;
+                        }
+                    }
+                    if (useDefault) {
+                        APPLYING(PUSH_SEL_THROUGH_DEFAULT) {
+                            fromp = varp->defaultp();
                             continue;
                         }
                     }

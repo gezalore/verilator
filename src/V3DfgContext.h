@@ -244,6 +244,7 @@ public:
     VDouble0 m_replacedWithSelFromFull;  // Number of selects replaced with sel from full driver
     VDouble0 m_replacedWithSelFromPart;  // Number of selects replaced with sel from partial driver
     VDouble0 m_replacedWithPart;  // Number of selects replaced with part of driver
+    VDouble0 m_replacedWithSelFromDefault;  // Number of selects replaced with sel from default
 private:
     V3DfgRemoveSelectsContext()
         : V3DfgSubContext{"RemoveSelects"} {}
@@ -252,6 +253,7 @@ private:
         addStat("replaced with sel from full driver", m_replacedWithSelFromFull);
         addStat("replaced with sel from partial driver", m_replacedWithSelFromPart);
         addStat("replaced with partial driver", m_replacedWithPart);
+        addStat("replaced with sel from default driver", m_replacedWithSelFromDefault);
     }
 };
 class V3DfgRemoveUnobservableContext final : public V3DfgSubContext {
