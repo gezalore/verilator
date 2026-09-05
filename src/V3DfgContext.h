@@ -311,7 +311,6 @@ public:
         VDouble0 synthAssign;  // Number of continuous assignments successfully synthesized
         // Unsuccessful
         VDouble0 nonSynConv;  // Non-synthesizable: non-representable (above)
-        VDouble0 nonSynExtWrite;  // Non-synthesizable: has externally written variable
         VDouble0 nonSynLoop;  // Non-synthesizable: loop in CFG
         VDouble0 nonSynStmt;  // Non-synthesizable: unsupported statement
         VDouble0 nonSynMultidrive;  // Non-synthesizable: multidriven value within statement
@@ -366,7 +365,6 @@ private:
         addStat("synt / continuous assignments considered", m_synt.inputAssign);
         addStat("synt / continuous assignments synthesized", m_synt.synthAssign);
         addStat("synt / non-synthesizable (conv)", m_synt.nonSynConv);
-        addStat("synt / non-synthesizable (ext write)", m_synt.nonSynExtWrite);
         addStat("synt / non-synthesizable (loop)", m_synt.nonSynLoop);
         addStat("synt / non-synthesizable (stmt)", m_synt.nonSynStmt);
         addStat("synt / non-synthesizable (multidrive)", m_synt.nonSynMultidrive);
@@ -379,7 +377,6 @@ private:
 
         VDouble0 nSyntNonSyn;
         nSyntNonSyn += m_synt.nonSynConv;
-        nSyntNonSyn += m_synt.nonSynExtWrite;
         nSyntNonSyn += m_synt.nonSynLoop;
         nSyntNonSyn += m_synt.nonSynStmt;
         nSyntNonSyn += m_synt.nonSynMultidrive;

@@ -1520,22 +1520,6 @@ class AstToDfgSynthesize final {
         }
     }
 
-    // Returns true if all external updates to volatile variables are observed correctly
-    bool checkExtWrites() {
-        for (const DfgVertex* const vtxp : m_logicp->synth()) {
-            const DfgVertexVar* const varp = vtxp->cast<DfgVertexVar>();
-            if (!varp) continue;
-            // If the variable we synthesized this vertex for is volatile, and
-            // the value of the synthesized temporary is observed, we might be
-            // missing an external update, so we mut give up.
-            if (!varp->hasSinks()) continue;
-            if (!DfgVertexVar::isVolatile(varp->tmpForp())) continue;
-            ++m_ctx.m_synt.nonSynExtWrite;
-            return false;
-        }
-        return true;
-    }
-
     // Add the synthesized values as drivers to the output variables of the current DfgLogic
     bool addSynthesizedOutput(SymTab& oSymTab) {
         // It's possible we think a variable is written by the DfgLogic when
@@ -1610,9 +1594,6 @@ class AstToDfgSynthesize final {
         VL_DO_DANGLING(assignp->deleteTree(), assignp);
         if (!success) return false;
 
-        // Check exernal writes are observed correctly
-        if (!checkExtWrites()) return false;
-
         // Add resolved output variable drivers
         return addSynthesizedOutput(oSymTab);
     }
@@ -1671,9 +1652,6 @@ class AstToDfgSynthesize final {
             // Set the path predicates on the successor edges
             assignPathPredicates(bb);
         }
-
-        // Check exernal writes are observed correctly
-        if (!checkExtWrites()) return false;
 
         // Add resolved output variable drivers
         return addSynthesizedOutput(m_bbToOSymTab[cfg.exit()]);
