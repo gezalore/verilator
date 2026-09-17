@@ -561,6 +561,8 @@ public:
         of.puts("\n### Object file lists...\n");
         for (int support = 0; support < 3; ++support) {
             for (const bool& slow : {false, true}) {
+                // All run-time library files are on the fast-path, so there is no VM_GLOBAL_SLOW
+                if (support == 2 && slow) continue;
                 if (support == 2) {
                     of.puts("# Global classes, need linked once per executable");
                 } else if (support) {
@@ -582,10 +584,9 @@ public:
                 if (support == 2 && v3Global.opt.hierChild()) {
                     // Do nothing because VM_GLOBAL is necessary per executable. Top module will
                     // have them.
-                } else if (support == 2 && !slow) {
+                } else if (support == 2) {
                     for (const string& cpp : v3Global.verilatedCppFiles())
                         putMakeClassEntry(of, cpp);
-                } else if (support == 2 && slow) {
                 } else if (support == 0 && v3Global.opt.outputGroups() > 0) {
                     const std::vector<FileOrConcatenatedFilesList>& list
                         = slow ? vmClassesSlowList : vmClassesFastList;
