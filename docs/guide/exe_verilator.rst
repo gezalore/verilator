@@ -865,6 +865,8 @@ Summary:
 
 .. option:: -fno-split
 
+.. option:: -fno-split-unpacked
+
 .. option:: -fno-subst
 
 .. option:: -fno-subst-const

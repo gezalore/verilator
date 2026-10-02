@@ -100,6 +100,7 @@
 #include "V3Scope.h"
 #include "V3Slice.h"
 #include "V3Split.h"
+#include "V3SplitUnpacked.h"
 #include "V3SplitVar.h"
 #include "V3Stats.h"
 #include "V3String.h"
@@ -283,7 +284,7 @@ static void process() {
         if (!(v3Global.opt.serializeOnly() && !v3Global.opt.flatten())) {
             // Split packed variables into multiple pieces to resolve UNOPTFLAT.
             // should be after constifyAllLint() which flattens to 1D bit vector
-            V3SplitVar::splitVariable(v3Global.rootp());
+            if (v3Global.opt.fVarSplit()) V3SplitVar::splitVariable(v3Global.rootp());
 
             if (v3Global.opt.timing().isSetTrue()) {
                 // Generate classes and tasks required to maintain proper lifetimes for references
@@ -391,6 +392,9 @@ static void process() {
 
             // Push constants across variables and remove redundant assignments
             if (v3Global.opt.fConstBeforeDfg()) V3Const::constifyAll(v3Global.rootp());
+
+            // Split unpacked variables
+            if (v3Global.opt.fSplitUnpacked()) V3SplitUnpacked::splitUnpackedAll(v3Global.rootp());
 
             if (v3Global.opt.fLife()) V3Life::lifeAll(v3Global.rootp());
 
