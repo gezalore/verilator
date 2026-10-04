@@ -1527,6 +1527,61 @@ class ForceReplaceVisitor final : public VNVisitor {
             VL_DO_DANGLING(pushDeletep(nodep), nodep);
         }
     }
+    // The path selected from by the opaque path selector 'nodep'
+    static AstNodeExpr* pathFromp(AstNodeExpr* nodep) {
+        if (AstSel* const selp = VN_CAST(nodep, Sel)) return selp->fromp();
+        if (AstNodeSel* const selp = VN_CAST(nodep, NodeSel)) return selp->fromp();
+        return VN_AS(nodep, StructSel)->fromp();
+    }
+    // Make the read of the opaque path 'exprp' force-aware. A force of the whole variable, and
+    // of each enclosing path, also applies to the path, so read each forced level force-aware,
+    // from the inside out, so the force of the innermost forced path takes precedence. Returns
+    // true if any level is forced.
+    bool replaceForcedPathReads(const ForceState::VarForceInfo& varInfo, AstNodeExpr* exprp,
+                                AstVarRef* baseRefp) {
+        // The levels of the path, from the base reference out
+        std::vector<AstNodeExpr*> levelps;
+        for (AstNodeExpr* pathp = exprp; pathp != baseRefp; pathp = pathFromp(pathp)) {
+            levelps.push_back(pathp);
+        }
+        levelps.push_back(baseRefp);
+        std::reverse(levelps.begin(), levelps.end());
+
+        // Find the forces of all levels before editing, as that changes the path keys
+        std::vector<int> indices;
+        for (AstNodeExpr* const levelp : levelps) {
+            indices.push_back(levelp == baseRefp ? wholeForceIndex(varInfo)
+                                                 : varInfo.findForcePathIndex(levelp));
+        }
+
+        bool replaced = false;
+        for (size_t i = 0; i < levelps.size(); ++i) {
+            AstNodeExpr* const levelp = levelps[i];
+            const int index = indices[i];
+            if (index < 0) continue;
+            if (!replaced) ForceState::markNonReplaceable(baseRefp);
+            replaced = true;
+            FileLine* const flp = levelp->fileline();
+            VNRelinker relinker;
+            levelp->unlinkFrBack(&relinker);
+            AstCMethodHard* const callp = new AstCMethodHard{
+                flp, new AstVarRef{flp, varInfo.m_forceVecVscp, VAccess::READ},
+                VCMethod::FORCE_READ_INDEX,
+                m_state.addRhsValueReads(varInfo, ForceState::castToNodeDType(levelp, levelp))};
+            callp->addPinsp(ForceState::makeConst32(flp, index));
+            callp->dtypeFrom(levelp);
+            relinker.relink(callp);
+        }
+        return replaced;
+    }
+    // Index of the force of the whole opaque variable, -1 if not forced. Paths of the variable
+    // use synthetic indices from 1.
+    static int wholeForceIndex(const ForceState::VarForceInfo& varInfo) {
+        for (const auto& pair : varInfo.m_forces) {
+            if (pair.second.m_rangeLsb == 0) return 0;
+        }
+        return -1;
+    }
     void visit(AstNode* nodep) override {
         if (ForceState::isOutermostOpaquePathSelector(nodep)) {
             // Handle the whole opaque path at its outermost node so we can assign one stable
@@ -1541,14 +1596,9 @@ class ForceReplaceVisitor final : public VNVisitor {
                     const ForceState::VarForceInfo* const varInfo
                         = m_state.getVarInfo(baseRefp->varScopep());
                     if (!m_state.isNotReplaceable(baseRefp) && varInfo) {
-                        const int forcePathIndex = varInfo->findForcePathIndex(exprp);
-                        if (forcePathIndex >= 0) {
-                            if (!baseRefp->access().isReadOnly()) return;
-                            AstNodeExpr* const readExprp = m_state.createForceReadIndexExpression(
-                                *varInfo, exprp,
-                                ForceState::makeConst32(nodep->fileline(), forcePathIndex));
-                            nodep->replaceWith(readExprp);
-                            VL_DO_DANGLING(pushDeletep(nodep), nodep);
+                        if (!baseRefp->access().isReadOnly()) {
+                            if (varInfo->findForcePathIndex(exprp) >= 0) return;
+                        } else if (replaceForcedPathReads(*varInfo, exprp, baseRefp)) {
                             return;
                         }
                     }

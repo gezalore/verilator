@@ -32,11 +32,18 @@ module m;
     forced.inner.other = 32'h22;
     forced.tail = 32'h23;
     force st2 = forced;
+    // Reads of members see the force of the whole struct
+    `checkh(st2.inner.val, 32'h21);
+    `checkh(st2.tail, 32'h23);
     snapshot = st2;
     `checkh(snapshot.inner.val, 32'h21);
     `checkh(snapshot.inner.val[0], 1'b1);
     force st2.inner.val = 32'h30;
+    // The force of the member takes precedence over the force of the whole struct
+    `checkh(st2.inner.val, 32'h30);
+    `checkh(st2.inner.other, 32'h22);
     release st2.inner.val;
+    `checkh(st2.inner.val, 32'h21);
     snapshot = st2;
     `checkh(snapshot.inner.val, 32'h21);
     `checkh(snapshot.inner.val[0], 1'b1);
