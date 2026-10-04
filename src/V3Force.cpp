@@ -1443,6 +1443,11 @@ class ForceReplaceVisitor final : public VNVisitor {
         }
 
         if (!baseRefp->access().isReadOnly()) {
+            // A blocking write to an element must refresh the force read-back state, as a
+            // write to the whole variable does in visit(AstVarRef)
+            if (varInfo->m_forceRdVscp && m_inLogic && m_stmtp) {
+                m_stmtp->addNextHere(m_state.createForceRdUpdateStmt(*varInfo));
+            }
             iterateChildren(nodep);
             return;
         }

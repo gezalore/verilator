@@ -41,6 +41,12 @@ module t;
       foreach (matrix_result[i, j]) `checkh(matrix_result[i][j], matrix_source[i][j]);
       foreach (wide_result[i]) `checkh(wide_result[i], wide_source[i]);
 
+      // Blocking writes to elements are visible to reads in the same process
+      matrix[0][3] = 7'(cycle * 5 + 1);
+      wide_array[4] = 65'h1_0000_0000_0000_0000 ^ 65'(cycle * 11 + 2);
+      `checkh(matrix[0][3], 7'(cycle * 5 + 1));
+      `checkh(wide_array[4], 65'h1_0000_0000_0000_0000 ^ 65'(cycle * 11 + 2));
+
       force matrix[-1][2] = 7'h65;
       force wide_array[3] = 65'h1_5678_9abc_def0_1234;
       matrix = matrix_source;
