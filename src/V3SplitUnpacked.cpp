@@ -261,14 +261,7 @@ class SplitUnpackedVisitor final : public VNVisitor {
     AstVar* newComponent(AstVar* varp, const std::string& suffix, AstNodeDType* dtypep) {
         const std::string name = varp->name() + suffix;
         AstVar* const newp = new AstVar{varp->fileline(), varp->varType(), name, dtypep};
-        newp->lifetime(varp->lifetime());
-        newp->funcLocal(varp->isFuncLocal());
-        newp->isStatic(varp->isStatic());
-        newp->noReset(varp->noReset());
-        newp->hasUserInit(varp->hasUserInit());
-        newp->propagateAttrFrom(varp);
-        newp->direction(varp->direction());
-        newp->attrSplitVar(varp->attrSplitVar());
+        newp->propagateSplitAttrFrom(varp);
         newp->user3p(varp);
         return newp;
     }
