@@ -913,7 +913,9 @@ class V3DfgPeephole final : public DfgVisitor {
                 DfgSel* const wSelp = nSelp == lSelp ? rSelp : lSelp;
                 DfgVertex* const nFromp = nSelp->fromp();
                 DfgVertex* const wFromp = wSelp->fromp();
-                if (nFromp->width() <= VL_QUADSIZE && wSelp->lsb() >= nSelp->lsb()
+                // Not for a select taken from a nested operation, as that would break up a
+                // chain over the other operand of the nested operation, which might reduce.
+                if (!extrap && nFromp->width() <= VL_QUADSIZE && wSelp->lsb() >= nSelp->lsb()
                     && wSelp->lsb() - nSelp->lsb() + nFromp->width() <= wFromp->width()) {
                     APPLYING(PUSH_BITWISE_THROUGH_UNALIGNED_SEL) {
                         FileLine* const flp = vtxp->fileline();
