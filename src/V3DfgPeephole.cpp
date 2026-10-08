@@ -1022,37 +1022,44 @@ class V3DfgPeephole final : public DfgVisitor {
     }
 
     // Returns true if 'Concat(lhsp, rhsp)' folds into a single vertex, either directly, or
-    // after pushing it through the same bitwise operation on both sides
-    static bool isConcatSimplifiable(const DfgVertex* lhsp, const DfgVertex* rhsp) {
+    // after repeatedly pushing it through the same bitwise operation on both sides. The search
+    // is linear along chains of bitwise operations, but bounded by 'budget' visits overall.
+    static bool isConcatSimplifiable(const DfgVertex* lhsp, const DfgVertex* rhsp,
+                                     uint32_t& budget) {
+        if (!budget) return false;
+        --budget;
         if (isConcatFoldable(lhsp, rhsp)) return true;
         if (!isSameBitwise(lhsp, rhsp)) return false;
         if (lhsp->hasMultipleSinks() || rhsp->hasMultipleSinks()) return false;
         const DfgVertexBinary* const lp = lhsp->as<DfgVertexBinary>();
         const DfgVertexBinary* const rp = rhsp->as<DfgVertexBinary>();
-        if (isConcatFoldable(lp->lhsp(), rp->lhsp()) && isConcatFoldable(lp->rhsp(), rp->rhsp()))
+        if (isConcatSimplifiable(lp->lhsp(), rp->lhsp(), budget)
+            && isConcatSimplifiable(lp->rhsp(), rp->rhsp(), budget))
             return true;
-        if (isConcatFoldable(lp->lhsp(), rp->rhsp()) && isConcatFoldable(lp->rhsp(), rp->lhsp()))
-            return true;
-        return false;
+        return isConcatSimplifiable(lp->lhsp(), rp->rhsp(), budget)
+               && isConcatSimplifiable(lp->rhsp(), rp->lhsp(), budget);
     }
 
     // Returns true if replacing 'Concat(a OP b, c OP d)' (the Concat of 'lhsp' and 'rhsp') with
-    // 'Concat(a, c) OP Concat(b, d)' removes vertices, that is if at least one of the resulting
-    // Concats simplifies. The other might be pushed further by a later application. Sets 'swap'
-    // if instead 'Concat(a, d) OP Concat(b, c)' should be used.
+    // 'Concat(a, c) OP Concat(b, d)' removes vertices, that is if both resulting Concats
+    // simplify, possibly after further applications. Sets 'swap' if instead
+    // 'Concat(a, d) OP Concat(b, c)' should be used.
     static bool isConcatPushableThroughBitwise(const DfgVertex* lhsp, const DfgVertex* rhsp,
                                                bool& swap) {
         if (!isSameBitwise(lhsp, rhsp)) return false;
         if (lhsp->hasMultipleSinks() || rhsp->hasMultipleSinks()) return false;
         const DfgVertexBinary* const lp = lhsp->as<DfgVertexBinary>();
         const DfgVertexBinary* const rp = rhsp->as<DfgVertexBinary>();
+        // Only if both resulting concatenations simplify. Otherwise the concatenation remains,
+        // and only packs unrelated values into a wider operation.
+        uint32_t budget = 1024;
         swap = false;
-        if (isConcatSimplifiable(lp->lhsp(), rp->lhsp())) return true;
-        if (isConcatSimplifiable(lp->rhsp(), rp->rhsp())) return true;
+        if (isConcatSimplifiable(lp->lhsp(), rp->lhsp(), budget)
+            && isConcatSimplifiable(lp->rhsp(), rp->rhsp(), budget))
+            return true;
         swap = true;
-        if (isConcatSimplifiable(lp->lhsp(), rp->rhsp())) return true;
-        if (isConcatSimplifiable(lp->rhsp(), rp->lhsp())) return true;
-        return false;
+        return isConcatSimplifiable(lp->lhsp(), rp->rhsp(), budget)
+               && isConcatSimplifiable(lp->rhsp(), rp->lhsp(), budget);
     }
 
     // Create 'Concat(a, c) OP Concat(b, d)' from 'lhsp' = 'a OP b' and 'rhsp' = 'c OP d', or
