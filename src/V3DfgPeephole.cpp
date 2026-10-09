@@ -867,6 +867,57 @@ class V3DfgPeephole final : public DfgVisitor {
         return false;
     }
 
+    // Returns true if 'vtxp' is 'nFromp OP Sel(wFromp, offset)', or a select from it
+    template <typename Bitwise>
+    static bool isPushedThroughUnalignedSel(const DfgVertex* vtxp, const DfgVertex* nFromp,
+                                            const DfgVertex* wFromp, uint32_t offset) {
+        if (const DfgSel* const selp = vtxp->cast<DfgSel>()) vtxp = selp->fromp();
+        const Bitwise* const bwp = vtxp->cast<Bitwise>();
+        if (!bwp || bwp->lhsp() != nFromp) return false;
+        const DfgSel* const slicep = bwp->rhsp()->template cast<DfgSel>();
+        return slicep && slicep->fromp() == wFromp && slicep->lsb() == offset;
+    }
+
+    // Returns true if 'vtxp' is 'Sel OP Sel', with the narrower select from 'nFromp', and the
+    // wider from 'wFromp' at 'offset' relative to it, or is the result of pushing the operation
+    // through such selects, possibly already reduced
+    template <typename Bitwise>
+    static bool isAlignedBitwiseOfSels(const DfgVertex* vtxp, const DfgVertex* nFromp,
+                                       const DfgVertex* wFromp, uint32_t offset) {
+        if (vtxp->is<DfgRedAnd>() || vtxp->is<DfgRedOr>() || vtxp->is<DfgRedXor>()) {
+            return isPushedThroughUnalignedSel<Bitwise>(vtxp->inputp(0), nFromp, wFromp, offset);
+        }
+        if (isPushedThroughUnalignedSel<Bitwise>(vtxp, nFromp, wFromp, offset)) return true;
+        const Bitwise* const bwp = vtxp->cast<Bitwise>();
+        if (!bwp) return false;
+        const DfgSel* const lSelp = bwp->lhsp()->template cast<DfgSel>();
+        const DfgSel* const rSelp = bwp->rhsp()->template cast<DfgSel>();
+        if (!lSelp || !rSelp) return false;
+        const auto aligned = [&](const DfgSel* nSelp, const DfgSel* wSelp) {
+            return nSelp->fromp() == nFromp && wSelp->fromp() == wFromp
+                   && wSelp->lsb() == nSelp->lsb() + offset;
+        };
+        return aligned(lSelp, rSelp) || aligned(rSelp, lSelp);
+    }
+
+    // Returns true if 'vtxp' is a term in a chain of bitwise operations, and an adjacent term
+    // selects from the same sources at the same relative alignment. Pushing the operation through
+    // the unaligned selects of such terms yields selects of the same value, which then reduce.
+    // Applied to a lone term, the push only widens the operation and creates a shared temporary.
+    template <typename Bitwise>
+    static bool hasAlignedChainPartner(const Bitwise* vtxp, const DfgVertex* nFromp,
+                                       const DfgVertex* wFromp, uint32_t offset) {
+        const DfgVertex* const sinkp = vtxp->singleSink();
+        if (!sinkp) return false;
+        if (!sinkp->is<DfgAnd>() && !sinkp->is<DfgOr>() && !sinkp->is<DfgXor>()) return false;
+        const DfgVertexBinary* const chainp = sinkp->as<DfgVertexBinary>();
+        const DfgVertex* const otherp = chainp->lhsp() == vtxp ? chainp->rhsp() : chainp->lhsp();
+        if (isAlignedBitwiseOfSels<Bitwise>(otherp, nFromp, wFromp, offset)) return true;
+        if (otherp->type() != sinkp->type()) return false;
+        const DfgVertexBinary* const nextp = otherp->as<DfgVertexBinary>();
+        return isAlignedBitwiseOfSels<Bitwise>(nextp->lhsp(), nFromp, wFromp, offset);
+    }
+
     template <typename Bitwise>
     VL_ATTR_WARN_UNUSED_RESULT bool tryPushBitwiseOpThrougSel(Bitwise* const vtxp) {
         DfgVertex* const lhsp = vtxp->lhsp();
@@ -916,7 +967,9 @@ class V3DfgPeephole final : public DfgVisitor {
                 // Not for a select taken from a nested operation, as that would break up a
                 // chain over the other operand of the nested operation, which might reduce.
                 if (!extrap && nFromp->width() <= VL_QUADSIZE && wSelp->lsb() >= nSelp->lsb()
-                    && wSelp->lsb() - nSelp->lsb() + nFromp->width() <= wFromp->width()) {
+                    && wSelp->lsb() - nSelp->lsb() + nFromp->width() <= wFromp->width()
+                    && hasAlignedChainPartner(vtxp, nFromp, wFromp,
+                                              wSelp->lsb() - nSelp->lsb())) {
                     APPLYING(PUSH_BITWISE_THROUGH_UNALIGNED_SEL) {
                         FileLine* const flp = vtxp->fileline();
                         const uint32_t offset = wSelp->lsb() - nSelp->lsb();
