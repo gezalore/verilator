@@ -987,6 +987,29 @@ class V3DfgPeephole final : public DfgVisitor {
         return false;
     }
 
+    // Returns true if bits 'lsb' to 'lsb + width - 1' of 'fromp' come from more than one operand
+    // of a Concat, looking through nested selects and concatenations
+    static bool spansConcatBoundary(const DfgVertex* fromp, uint32_t lsb, uint32_t width) {
+        while (true) {
+            if (const DfgSel* const selp = fromp->cast<DfgSel>()) {
+                lsb += selp->lsb();
+                fromp = selp->fromp();
+                continue;
+            }
+            const DfgConcat* const catp = fromp->cast<DfgConcat>();
+            if (!catp) return false;
+            const uint32_t rWidth = catp->rhsp()->width();
+            if (lsb + width <= rWidth) {
+                fromp = catp->rhsp();
+            } else if (lsb >= rWidth) {
+                fromp = catp->lhsp();
+                lsb -= rWidth;
+            } else {
+                return true;
+            }
+        }
+    }
+
     // Returns true if 'Concat(lhsp, rhsp)' is folded into a single vertex by another pattern
     static bool isConcatFoldable(const DfgVertex* lhsp, const DfgVertex* rhsp) {
         // Concatenation of the same vertex is a replicate
@@ -997,11 +1020,14 @@ class V3DfgPeephole final : public DfgVisitor {
         if (const DfgRep* const rRepp = rhsp->cast<DfgRep>()) {
             if (isSame(lhsp, rRepp->srcp())) return true;
         }
-        // Concatenation of adjoining selects is a select
+        // Concatenation of adjoining selects is a select, unless the selected bits come from
+        // different operands of a Concat, in which case the result only packs unrelated values
         if (const DfgSel* const lSelp = lhsp->cast<DfgSel>()) {
             if (const DfgSel* const rSelp = rhsp->cast<DfgSel>()) {
                 return isSame(lSelp->fromp(), rSelp->fromp())
-                       && lSelp->lsb() == rSelp->lsb() + rSelp->width();
+                       && lSelp->lsb() == rSelp->lsb() + rSelp->width()
+                       && !spansConcatBoundary(lSelp->fromp(), rSelp->lsb(),
+                                               rSelp->width() + lSelp->width());
             }
         }
         // Concatenation of Nots is pushed through the Nots (PUSH_CONCAT_THROUGH_NOTS)
