@@ -73,6 +73,12 @@ class EmitCImp final : public EmitCFunc {
         }
         if (!first) puts("\n");
     }
+    // Constructing/destroying a member in 'ctor'/'dtor' needs its unqualified type name. SystemC
+    // ports and strings have none, so these use a local alias of their type instead.
+    static bool ctorMemberNeedsTypeAlias(const AstVar* varp) {
+        const AstBasicDType* const bdtypep = VN_CAST(varp->dtypeSkipRefp(), BasicDType);
+        return varp->isSc() || (bdtypep && bdtypep->isString());
+    }
     void emitCtorImp(const AstNodeModule* modp) {
         const std::string modName = EmitCUtil::prefixNameProtect(modp);
 
@@ -95,12 +101,11 @@ class EmitCImp final : public EmitCFunc {
             const AstVar* const varp = VN_CAST(nodep, Var);
             if (!varp || !EmitCUtil::isCtorMember(modp, varp)) continue;
             const AstBasicDType* const bdtypep = VN_CAST(varp->dtypeSkipRefp(), BasicDType);
-            const std::string type
-                = varp->isSc() ? "sc_core::" + EmitCUtil::scPortClass(varp) + "<"
-                                     + varp->scType() + "> "
-                               : varp->dtypep()->cType("", false, false);
             const std::string name = varp->nameProtect();
-            putns(varp, "new (&" + name + ") " + type + "(");
+            const bool alias = ctorMemberNeedsTypeAlias(varp);
+            if (alias) putns(varp, "{ using __VlType = decltype(" + name + "); ");
+            const std::string type = alias ? "__VlType" : varp->dtypep()->cType("", false, false);
+            putns(varp, "new (&" + name + ") " + type + "{");
             if (varp->isSc()) {
                 putsQuoted(name);
             } else if (bdtypep && bdtypep->keyword().isMTaskState()) {
@@ -108,7 +113,7 @@ class EmitCImp final : public EmitCFunc {
             } else if (bdtypep && bdtypep->isDelayScheduler()) {
                 puts("*symsp->_vm_contextp__");
             }
-            puts(");\n");
+            puts(alias ? "}; }\n" : "};\n");
         }
 
         puts("vlSymsp = symsp;\n");
@@ -245,10 +250,11 @@ class EmitCImp final : public EmitCFunc {
             if (varp && EmitCUtil::isCtorMember(modp, varp)) varps.push_back(varp);
         }
         for (const AstVar* const varp : vlstd::reverse_view(varps)) {
-            // Unqualified class name, as can't have namespace in a destructor call
-            const std::string className = varp->isSc() ? EmitCUtil::scPortClass(varp)
-                                                       : varp->dtypep()->cType("", false, false);
-            putns(varp, varp->nameProtect() + ".~" + className + "();\n");
+            const std::string name = varp->nameProtect();
+            const bool alias = ctorMemberNeedsTypeAlias(varp);
+            if (alias) putns(varp, "{ using __VlType = decltype(" + name + "); ");
+            const std::string type = alias ? "__VlType" : varp->dtypep()->cType("", false, false);
+            putns(varp, name + ".~" + type + "();" + (alias ? " }\n" : "\n"));
         }
         puts("}\n");
     }

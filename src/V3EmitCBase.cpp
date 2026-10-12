@@ -180,13 +180,6 @@ void EmitCBaseVisitorConst::emitCFuncDecl(const AstCFunc* funcp, const AstNodeMo
     if (!funcp->ifdef().empty()) putns(funcp, "#endif  // " + funcp->ifdef() + "\n");
 }
 
-std::string EmitCUtil::scPortClass(const AstVar* varp) VL_MT_STABLE {
-    if (varp->isInout()) return "sc_inout";
-    if (varp->isWritable()) return "sc_out";
-    UASSERT_OBJ(varp->isNonOutput(), varp, "Unknown type");
-    return "sc_in";
-}
-
 void EmitCBaseVisitorConst::emitVarDecl(const AstVar* nodep, bool asRef) {
     const AstBasicDType* const basicp = nodep->basicp();
     const bool refNeedParens = VN_IS(nodep->dtypeSkipRefp(), UnpackArrayDType);
@@ -208,7 +201,15 @@ void EmitCBaseVisitorConst::emitVarDecl(const AstVar* nodep, bool asRef) {
 
     if (nodep->isPrimaryIO() && nodep->isSc()) {
         UASSERT_OBJ(basicp, nodep, "Unimplemented: Outputting this data type");
-        putns(nodep, "sc_core::" + EmitCUtil::scPortClass(nodep) + "<");
+        if (nodep->isInout()) {
+            putns(nodep, "sc_core::sc_inout<");
+        } else if (nodep->isWritable()) {
+            putns(nodep, "sc_core::sc_out<");
+        } else if (nodep->isNonOutput()) {
+            putns(nodep, "sc_core::sc_in<");
+        } else {
+            nodep->v3fatalSrc("Unknown type");
+        }
         puts(nodep->scType());
         puts("> ");
         if (asRef) {

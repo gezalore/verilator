@@ -83,8 +83,6 @@ public:
         if (VN_IS(modp, Class) || !varp->isModelState()) return false;
         return (varp->isIO() && varp->isSc()) || !varp->dtypep()->isTriviallyConstructible();
     }
-    // SystemC port class template name (without namespace): sc_in, sc_out, sc_inout
-    static std::string scPortClass(const AstVar* varp) VL_MT_STABLE;
 };
 
 //######################################################################
