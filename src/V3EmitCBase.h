@@ -76,6 +76,15 @@ public:
                && !dtp->isCompound()  // Non-POD members are not allowed in an anonymous aggregate
                && (varp->basicp() && !varp->basicp()->isOpaque());  // Aggregates can't be anon
     }
+    // Module member constructed/destroyed explicitly in 'ctor'/'dtor'. These are wrapped in an
+    // anonymous union so the C++ compiler does not construct them implicitly (clang silently
+    // skips all of them when there are more than 65535). Classes use real constructors.
+    static bool isCtorMember(const AstNodeModule* modp, const AstVar* varp) VL_MT_STABLE {
+        if (VN_IS(modp, Class) || !varp->isModelState()) return false;
+        return (varp->isIO() && varp->isSc()) || !varp->dtypep()->isTriviallyConstructible();
+    }
+    // SystemC port class template name (without namespace): sc_in, sc_out, sc_inout
+    static std::string scPortClass(const AstVar* varp) VL_MT_STABLE;
 };
 
 //######################################################################

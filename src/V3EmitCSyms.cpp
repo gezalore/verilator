@@ -1105,13 +1105,17 @@ void EmitCSyms::emitSymHdr() {
     }
 
     puts("\n// MODULE INSTANCE STATE\n");
+    // In anonymous unions so the C++ compiler does not construct them implicitly, they are
+    // constructed/destroyed explicitly in the constructor/destructor (clang silently skips
+    // all of them when there are more than 65535)
     for (const ScopeModPair& itpair : m_scopes) {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (VN_IS(modp, Class)) continue;
         const std::string name = EmitCUtil::prefixNameProtect(modp);
+        puts("union { ");
         ofp()->printf("%-30s ", name.c_str());
-        putns(scopep, VIdProtect::protectIf(scopep->nameDotless(), scopep->protect()) + ";\n");
+        putns(scopep, VIdProtect::protectIf(scopep->nameDotless(), scopep->protect()) + "; };\n");
     }
 
     if (m_coverBins) {
@@ -1319,7 +1323,9 @@ std::vector<std::string> EmitCSyms::getSymCtorStmts() {
         if (modp->isTop()) continue;
         const std::string name = V3OutFormatter::quoteNameControls(
             VIdProtect::protectWordsIf(scopep->prettyName(), scopep->protect()));
-        add(protect(scopep->nameDotless()) + ".ctor(this, \"" + name + "\");");
+        const std::string inst = protect(scopep->nameDotless());
+        add("new (&" + inst + ") " + EmitCUtil::prefixNameProtect(modp) + "{};");
+        add(inst + ".ctor(this, \"" + name + "\");");
     }
 
     if (v3Global.opt.profPgo()) {
@@ -1581,7 +1587,9 @@ std::vector<std::string> EmitCSyms::getSymDtorStmts() {
         const AstScope* const scopep = itpair.first;
         const AstNodeModule* const modp = itpair.second;
         if (modp->isTop()) continue;
-        add(protect(scopep->nameDotless()) + ".dtor();");
+        const std::string inst = protect(scopep->nameDotless());
+        add(inst + ".dtor();");
+        add(inst + ".~" + EmitCUtil::prefixNameProtect(modp) + "();");
     }
     return stmts;
 }
@@ -1688,12 +1696,14 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
     if (v3Global.opt.profPgo() && !v3Global.opt.libCreate().empty()) {
         puts("    , _vm_pgoProfiler{" + std::to_string(v3Global.currentHierBlockCost()) + "}\n");
     }
-    {
-        const AstScope* const scopep = netlistp->topScopep()->scopep();
-        puts("    // Setup top module instance\n");
-        puts("    , " + protect(scopep->nameDotless()) + "{this, namep}\n");
-    }
     puts("{\n");
+    // First, as the sub module instances use its name. Not in 'ctorStmts', as needs 'namep'.
+    const AstScope* const topScopep = netlistp->topScopep()->scopep();
+    const std::string topName = protect(topScopep->nameDotless());
+    const std::string topClass = EmitCUtil::prefixNameProtect(topScopep->modp());
+    puts("// Setup top module instance\n");
+    puts("new (&" + topName + ") " + topClass + "{};\n");
+    puts(topName + ".ctor(this, namep);\n");
     for (const std::string& stmt : ctorStmts) {
         ofp()->putsNoTracking("    ");
         ofp()->putsNoTracking(stmt);
@@ -1708,6 +1718,9 @@ void EmitCSyms::emitSymImp(const AstNetlist* netlistp) {
         ofp()->putsNoTracking(stmt);
         ofp()->putsNoTracking("\n");
     }
+    puts("// Tear down top module instance\n");
+    puts(topName + ".dtor();\n");
+    puts(topName + ".~" + topClass + "();\n");
     puts("}\n");
 
     // Methods

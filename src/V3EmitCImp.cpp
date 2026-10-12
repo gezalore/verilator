@@ -84,46 +84,31 @@ class EmitCImp final : public EmitCFunc {
 
         const std::string ctorArgs = EmitCUtil::symClassName() + "* symsp, const char* namep";
 
-        // The root module needs a proper constuctor, everything else uses a
-        // 'ctor' function in order to be able to split up constructors
-        if (modp->isTop()) {
-            putns(modp, modName + "::" + modName + "(" + ctorArgs + ")\n");
+        // Modules use a 'ctor' function in order to be able to split up
+        // constructors. Not '= default', as that is deleted when there are
+        // members in anonymous unions (see EmitCUtil::isCtorMember).
+        putns(modp, modName + "::" + modName + "() {}\n");
+        putns(modp, modName + "::~" + modName + "() {}\n\n");
+        putns(modp, "void " + modName + "::ctor(" + ctorArgs + ") {\n");
 
-            ofp()->indentInc();
-            const char* sepp = "  : ";
-            for (const AstNode* nodep = modp->stmtsp(); nodep; nodep = nodep->nextp()) {
-                if (const AstVar* const varp = VN_CAST(nodep, Var)) {
-                    if (const AstBasicDType* const dtypep
-                        = VN_CAST(varp->dtypeSkipRefp(), BasicDType)) {
-                        if (dtypep->keyword().isMTaskState()) {
-                            puts(sepp);
-                            putns(varp, varp->nameProtect());
-                            puts("(");
-                            iterateConst(varp->valuep());
-                            puts(")\n");
-                        } else if (varp->isIO() && varp->isSc()) {
-                            puts(sepp);
-                            putns(varp, varp->nameProtect());
-                            puts("(");
-                            putsQuoted(varp->nameProtect());
-                            puts(")\n");
-                        } else if (dtypep->isDelayScheduler()) {
-                            puts(sepp);
-                            putns(varp, varp->nameProtect());
-                            puts("{*symsp->_vm_contextp__}\n");
-                        } else {
-                            continue;
-                        }
-                        sepp = ", ";
-                    }
-                }
+        for (const AstNode* nodep = modp->stmtsp(); nodep; nodep = nodep->nextp()) {
+            const AstVar* const varp = VN_CAST(nodep, Var);
+            if (!varp || !EmitCUtil::isCtorMember(modp, varp)) continue;
+            const AstBasicDType* const bdtypep = VN_CAST(varp->dtypeSkipRefp(), BasicDType);
+            const std::string type
+                = varp->isSc() ? "sc_core::" + EmitCUtil::scPortClass(varp) + "<"
+                                     + varp->scType() + "> "
+                               : varp->dtypep()->cType("", false, false);
+            const std::string name = varp->nameProtect();
+            putns(varp, "new (&" + name + ") " + type + "(");
+            if (varp->isSc()) {
+                putsQuoted(name);
+            } else if (bdtypep && bdtypep->keyword().isMTaskState()) {
+                iterateConst(varp->valuep());
+            } else if (bdtypep && bdtypep->isDelayScheduler()) {
+                puts("*symsp->_vm_contextp__");
             }
-            ofp()->indentDec();
-            puts(" {\n");
-        } else {
-            putns(modp, modName + "::" + modName + "() = default;\n");
-            putns(modp, modName + "::~" + modName + "() = default;\n\n");
-            putns(modp, "void " + modName + "::ctor(" + ctorArgs + ") {\n");
+            puts(");\n");
         }
 
         puts("vlSymsp = symsp;\n");
@@ -250,13 +235,21 @@ class EmitCImp final : public EmitCFunc {
     void emitDestructorImp(const AstNodeModule* modp) {
         const std::string modName = EmitCUtil::prefixNameProtect(modp);
         puts("\n");
-        if (modp->isTop()) {
-            putns(modp, modName + "::~" + modName + "() {\n");
-        } else {
-            putns(modp, "void " + modName + "::dtor() {\n");
-        }
+        putns(modp, "void " + modName + "::dtor() {\n");
         putns(modp, "VL_DO_DANGLING(std::free(const_cast<char*>(vlNamep)), vlNamep);\n");
         emitSystemCSection(modp, VSystemCSectionType::DTOR);
+        // Destroy members constructed in 'ctor', in reverse order
+        std::vector<const AstVar*> varps;
+        for (const AstNode* nodep = modp->stmtsp(); nodep; nodep = nodep->nextp()) {
+            const AstVar* const varp = VN_CAST(nodep, Var);
+            if (varp && EmitCUtil::isCtorMember(modp, varp)) varps.push_back(varp);
+        }
+        for (const AstVar* const varp : vlstd::reverse_view(varps)) {
+            // Unqualified class name, as can't have namespace in a destructor call
+            const std::string className = varp->isSc() ? EmitCUtil::scPortClass(varp)
+                                                       : varp->dtypep()->cType("", false, false);
+            putns(varp, varp->nameProtect() + ".~" + className + "();\n");
+        }
         puts("}\n");
     }
     void emitSavableImp(const AstNodeModule* modp) {

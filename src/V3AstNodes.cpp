@@ -2657,6 +2657,35 @@ bool AstNodeDType::isLiteralType() const VL_MT_STABLE {
         return false;
     }
 }
+bool AstNodeDType::isTriviallyConstructible() const VL_MT_STABLE {
+    // Mirrors the cases in cTypeRecurse
+    const AstNodeDType* const dtypep = skipRefp();
+    if (VN_IS(dtypep, AssocArrayDType) || VN_IS(dtypep, CDType)
+        || VN_IS(dtypep, WildcardArrayDType) || VN_IS(dtypep, DynArrayDType)
+        || VN_IS(dtypep, QueueDType) || VN_IS(dtypep, SampleQueueDType)
+        || VN_IS(dtypep, NBACommitQueueDType)) {
+        return false;
+    } else if (VN_IS(dtypep, CoverCrossDType) || VN_IS(dtypep, CoverpointDType)
+               || VN_IS(dtypep, IfaceRefDType)) {
+        return true;  // Pointers
+    } else if (const auto* const adtypep = VN_CAST(dtypep, ClassRefDType)) {
+        return adtypep->rawPointer();
+    } else if (const auto* const adtypep = VN_CAST(dtypep, UnpackArrayDType)) {
+        return adtypep->subDTypep()->isTriviallyConstructible();
+    } else if (const auto* const sdtypep = VN_CAST(dtypep, NodeUOrStructDType)) {
+        if (sdtypep->packed()) return true;
+        for (const AstMemberDType* itemp = sdtypep->membersp(); itemp;
+             itemp = VN_AS(itemp->nextp(), MemberDType)) {
+            if (!itemp->dtypep()->isTriviallyConstructible()) return false;
+        }
+        return true;
+    } else if (const AstBasicDType* const bdtypep = dtypep->basicp()) {
+        return !bdtypep->isOpaque() || bdtypep->isDouble()
+               || bdtypep->keyword() == VBasicDTypeKwd::CHARPTR
+               || bdtypep->keyword() == VBasicDTypeKwd::SCOPEPTR;
+    }
+    dtypep->v3fatalSrc("Unknown data type: " << dtypep->prettyName());
+}
 bool AstNodeDType::isNonPackedArray() const {
     return VN_IS(this, UnpackArrayDType) || VN_IS(this, DynArrayDType) || VN_IS(this, QueueDType)
            || VN_IS(this, AssocArrayDType);

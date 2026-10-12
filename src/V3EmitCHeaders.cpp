@@ -78,7 +78,7 @@ class EmitCHeader final : public EmitCConstInit {
         std::vector<const AstVar*> varList;
         bool lastAnon = false;  // initial value is not important, but is used
 
-        const auto emitCurrentList = [this, &first, &varList, &lastAnon]() {
+        const auto emitCurrentList = [this, modp, &first, &varList, &lastAnon]() {
             if (varList.empty()) return;
 
             decorateFirst(first, "\n// DESIGN-SPECIFIC STATE\n");
@@ -121,7 +121,12 @@ class EmitCHeader final : public EmitCConstInit {
                 // Leftovers, just in case off by one error somewhere above
                 for (; it != varList.cend(); ++it) emitVarDecl(*it);
             } else {  // Output as nonanons
-                for (const AstVar* const varp : varList) emitVarDecl(varp);
+                for (const AstVar* const varp : varList) {
+                    const bool wrap = EmitCUtil::isCtorMember(modp, varp);
+                    if (wrap) puts("union {\n");
+                    emitVarDecl(varp);
+                    if (wrap) puts("};\n");
+                }
             }
 
             varList.clear();
@@ -188,21 +193,15 @@ class EmitCHeader final : public EmitCConstInit {
         // Classes use CFuncs with isConstructor/isDestructor
         if (VN_IS(modp, Class)) return;
 
-        // The root module needs a proper constuctor/destructor, everything
-        // else uses a 'ctor'/'dtor' function in order to be able to split up
-        // construction/destruction code
+        // Modules use a 'ctor'/'dtor' function in order to be able to split
+        // up construction/destruction code
         const std::string name = EmitCUtil::prefixNameProtect(modp);
         putsDecoration(nullptr, "\n// CONSTRUCTORS\n");
         const std::string ctorArgs = EmitCUtil::symClassName() + "* symsp, const char* namep";
-        if (modp->isTop()) {
-            putns(modp, name + "(" + ctorArgs + ");\n");
-            putns(modp, "~" + name + "();\n");
-        } else {
-            putns(modp, name + "();\n");
-            putns(modp, "~" + name + "();\n");
-            putns(modp, "void ctor(" + ctorArgs + ");\n");
-            putns(modp, "void dtor();\n");
-        }
+        putns(modp, name + "();\n");
+        putns(modp, "~" + name + "();\n");
+        putns(modp, "void ctor(" + ctorArgs + ");\n");
+        putns(modp, "void dtor();\n");
         putns(modp, "VL_UNCOPYABLE(" + name + ");\n");
     }
     void emitInternalMethodDecls(const AstNodeModule* modp) {
