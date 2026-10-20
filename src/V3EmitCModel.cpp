@@ -296,6 +296,7 @@ class EmitCModel final : public EmitCFunc {
             if (!eval.hasTriggers()) continue;
             puts("void " + eval.dumpTriggersMethod() + "() override final;\n");
         }
+        puts("VerilatedEvalLoop& evalLoop() override final { return m_evalLoop; }\n");
 
         puts("};\n");
 

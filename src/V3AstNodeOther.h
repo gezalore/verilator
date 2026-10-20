@@ -509,6 +509,7 @@ class AstActive final : public AstNode {
     //
     // @astgen ptr := m_sentreep : Optional[AstSenTree]  // Sensitivity list for this process
     string m_name;
+    bool m_rtmdOnlyComb = false;  // Combinational logic only for the RTMD (V3Rtmd::decoupleAll)
 
 public:
     AstActive(FileLine* fl, const string& name, AstSenTree* sentreep)
@@ -524,6 +525,8 @@ public:
     // Statements are broken into pieces, as some must come before others.
     void sentreep(AstSenTree* nodep) { m_sentreep = nodep; }
     AstSenTree* sentreep() const { return m_sentreep; }
+    bool rtmdOnlyComb() const { return m_rtmdOnlyComb; }
+    void rtmdOnlyComb(bool flag) { m_rtmdOnlyComb = flag; }
     // METHODS
     inline bool hasClocked() const;
     inline bool hasCombo() const;

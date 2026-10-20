@@ -752,6 +752,9 @@ void VerilatedTrace<VL_SUB_T, VL_BUF_T>::dump(uint64_t timeui) VL_MT_SAFE_EXCLUD
     // Update time point
     emitTimeChange(timeui);
 
+    // Compute the values only read by the descriptors
+    for (VerilatedModel* const modelp : m_modelps) modelp->evalLoop().evalRtmdComb();
+
     // Dump the described models
     const bool full = m_fullDump;
     m_fullDump = false;
