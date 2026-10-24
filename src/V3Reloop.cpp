@@ -28,6 +28,9 @@
 //      FOR(__Vilp = 0; __Vilp < 3; ++__Vilp)
 //         STMT(ARRAYSEL(a, 5 + __Vilp), ARRAYSEL(b, 7 + -1 * __Vilp), CONST(3))
 //
+//    The same is done for runs of blocks of up to MAX_PERIOD statements, where
+//    each block is a strided copy of the first, which becomes the loop body.
+//
 //    Statements still execute in their original order.
 //
 //    Loop invariant expressions of the loop body that are evaluated on every
@@ -229,10 +232,20 @@ class ReloopVisitor final : public VNVisitor {
     const uint32_t m_limit = static_cast<uint32_t>(v3Global.opt.reloopLimit());  // Min run length
     AstCFunc* m_cfuncp = nullptr;  // Current function
     uint32_t m_nTemps = 0;  // Number of loop variables created in current function
+    // TYPES
+    // A statement of the first iteration, which becomes the loop body
+    struct BodyStmt final {
+        AstNodeStmt* m_stmtp = nullptr;  // The statement
+        std::vector<AstConst*> m_consts;  // Its replaceable constants
+        std::vector<VNType> m_types;  // Types of its nodes
+        std::vector<uint32_t> m_deltas;  // Per iteration advance of 'm_consts'
+    };
+    // Most statements in the body of a loop
+    static constexpr uint32_t MAX_PERIOD = 32;
+
     // Members to avoid reallocation
-    std::vector<AstConst*> m_firstConsts;  // Replaceable constants of the first statement
-    std::vector<VNType> m_firstTypes;  // Types of the nodes of the first statement
-    std::vector<uint32_t> m_deltas;  // Per statement advance of 'm_firstConsts'
+    std::vector<AstNodeStmt*> m_stmtps;  // Statements from the start of the run, in order
+    std::vector<BodyStmt> m_body;  // Statements of the first iteration
     std::vector<AstConst*> m_consts;  // Replaceable constants of the statement compared
     VDouble0 m_statReloops;  // Statistic tracking
     VDouble0 m_statReItems;  // Statistic tracking
@@ -240,25 +253,25 @@ class ReloopVisitor final : public VNVisitor {
 
     // METHODS
 
-    // True if 'nodep' is 'firstp' with the constants 'm_firstConsts' advanced by 'm_deltas' * 'n'.
-    // Arithmetic is modulo 2^32, the same as in the loop body replacing them.
-    bool isStridedCopy(AstNodeStmt* firstp, AstNodeStmt* nodep, uint32_t n) {
-        if (!ReloopAnalysis::match(nodep, m_consts, m_firstTypes)) return false;
-        if (m_consts.size() != m_firstConsts.size()) return false;
+    // True if 'nodep' is 'body' with its constants advanced by its deltas * 'n'. Arithmetic is
+    // modulo 2^32, the same as in the loop body replacing them.
+    bool isStridedCopy(BodyStmt& body, AstNodeStmt* nodep, uint32_t n) {
+        if (!ReloopAnalysis::match(nodep, m_consts, body.m_types)) return false;
+        if (m_consts.size() != body.m_consts.size()) return false;
         // Check if the constants are strided as expected
         for (size_t i = 0; i < m_consts.size(); ++i) {
-            if (m_consts[i]->toUInt() != m_firstConsts[i]->toUInt() + m_deltas[i] * n) {
+            if (m_consts[i]->toUInt() != body.m_consts[i]->toUInt() + body.m_deltas[i] * n) {
                 return false;
             }
         }
         // Structurally identical apart from the constants. Compare in place with the constants
-        // temporarily set to those of 'firstp', then restore them to 'first + delta * n'.
+        // temporarily set to those of 'body', then restore them to 'first + delta * n'.
         for (size_t i = 0; i < m_consts.size(); ++i) {
-            m_consts[i]->num().setLong(m_firstConsts[i]->toUInt());
+            m_consts[i]->num().setLong(body.m_consts[i]->toUInt());
         }
-        const bool same = nodep->sameTree(firstp);
+        const bool same = nodep->sameTree(body.m_stmtp);
         for (size_t i = 0; i < m_consts.size(); ++i) {
-            m_consts[i]->num().setLong(m_firstConsts[i]->toUInt() + m_deltas[i] * n);
+            m_consts[i]->num().setLong(body.m_consts[i]->toUInt() + body.m_deltas[i] * n);
         }
         return same;
     }
@@ -270,37 +283,46 @@ class ReloopVisitor final : public VNVisitor {
         return VN_CAST(nextp, NodeStmt);
     }
 
-    // Number of statements from 'firstp' that are strided copies of it, ignoring comments, and
-    // the last of them. Sets 'm_deltas' to the per statement advance of the constants
-    // 'm_firstConsts'.
-    std::pair<uint32_t, AstNodeStmt*> runLength(AstNodeStmt* firstp) {
-        AstNodeStmt* const secondp = nextStmt(firstp);
-        if (!secondp) return {1, firstp};
-        if (!ReloopAnalysis::match(secondp, m_consts, m_firstTypes)) return {1, firstp};
-        if (m_consts.size() != m_firstConsts.size()) return {1, firstp};
-        // Calculate the per statement advance of the constants
-        m_deltas.clear();
-        for (size_t i = 0; i < m_firstConsts.size(); ++i) {
-            m_deltas.push_back(m_consts[i]->toUInt() - m_firstConsts[i]->toUInt());
+    // Statement 'i' from the start of the run, ignoring comments, or nullptr if none
+    AstNodeStmt* stmt(size_t i) {
+        while (m_stmtps.size() <= i) {
+            AstNodeStmt* const nextp = nextStmt(m_stmtps.back());
+            if (!nextp) return nullptr;
+            m_stmtps.push_back(nextp);
         }
-        // Count the number of statements that are strided copies of 'firstp'
-        uint32_t n = 1;
-        AstNodeStmt* lastp = firstp;
-        for (AstNodeStmt* stmtp = secondp; stmtp; stmtp = nextStmt(stmtp)) {
-            if (!isStridedCopy(firstp, stmtp, n)) break;
-            ++n;
-            lastp = stmtp;
-        }
-        return {n, lastp};
+        return m_stmtps[i];
     }
 
-    // Replace constants 'm_firstConsts' with 'first + delta * itp'. On every iteration this
-    // equals the replaced constant, as checked by 'isStridedCopy', so needs no masking.
-    void replaceConsts(AstVar* itp) {
-        for (size_t i = 0; i < m_firstConsts.size(); ++i) {
-            const uint32_t delta = m_deltas[i];
+    // Number of iterations of the run of blocks of 'period' statements from the start of the run,
+    // each a strided copy of the first. Sets the deltas of the first 'period' of 'm_body'.
+    uint32_t runLength(uint32_t period) {
+        // Calculate the per iteration advance of the constants
+        for (uint32_t k = 0; k < period; ++k) {
+            BodyStmt& body = m_body[k];
+            AstNodeStmt* const secondp = stmt(period + k);
+            if (!secondp || !ReloopAnalysis::match(secondp, m_consts, body.m_types)) return 1;
+            if (m_consts.size() != body.m_consts.size()) return 1;
+            body.m_deltas.clear();
+            for (size_t i = 0; i < m_consts.size(); ++i) {
+                body.m_deltas.push_back(m_consts[i]->toUInt() - body.m_consts[i]->toUInt());
+            }
+        }
+        // Count the number of blocks that are strided copies of the first
+        for (uint32_t n = 1;; ++n) {
+            for (uint32_t k = 0; k < period; ++k) {
+                AstNodeStmt* const stmtp = stmt(n * period + k);
+                if (!stmtp || !isStridedCopy(m_body[k], stmtp, n)) return n;
+            }
+        }
+    }
+
+    // Replace the constants of 'body' with 'first + delta * itp'. On every iteration this equals
+    // the replaced constant, as checked by 'isStridedCopy', so needs no masking.
+    void replaceConsts(const BodyStmt& body, AstVar* itp) {
+        for (size_t i = 0; i < body.m_consts.size(); ++i) {
+            const uint32_t delta = body.m_deltas[i];
             if (!delta) continue;
-            AstConst* const constp = m_firstConsts[i];
+            AstConst* const constp = body.m_consts[i];
             FileLine* const flp = constp->fileline();
             AstNodeExpr* valuep = new AstVarRef{flp, itp, VAccess::READ};
             if (delta != 1) valuep = new AstMul{flp, new AstConst{flp, delta}, valuep};
@@ -355,13 +377,16 @@ class ReloopVisitor final : public VNVisitor {
         return headp;
     }
 
-    // Replace 'firstp' and the following 'n - 1' strided copies of it with a loop. Returns the
-    // first node of the replacement, which is the loop initializer followed by the loop.
-    AstNode* makeLoop(AstNodeStmt* firstp, uint32_t n) {
-        // Remove all but the first, which becomes the loop body
-        for (uint32_t i = 1; i < n;) {
-            AstNode* const deadp = firstp->nextp()->unlinkFrBack();
-            if (!VN_IS(deadp, Comment)) ++i;
+    // Replace the run of 'n' iterations of 'period' statements from the start of the run with a
+    // loop. Returns the first node of the replacement, which is the loop initializer followed
+    // by the loop.
+    AstNode* makeLoop(uint32_t period, uint32_t n) {
+        AstNodeStmt* const firstp = m_stmtps[0];
+        AstNodeStmt* const bodyLastp = m_stmtps[period - 1];
+        AstNode* const endp = m_stmtps[n * period - 1]->nextp();
+        // Remove all but the first iteration, which becomes the loop body
+        while (bodyLastp->nextp() != endp) {
+            AstNode* const deadp = bodyLastp->nextp()->unlinkFrBack();
             VL_DO_DANGLING(pushDeletep(deadp), deadp);
         }
         FileLine* const flp = firstp->fileline();
@@ -371,16 +396,20 @@ class ReloopVisitor final : public VNVisitor {
                          VFlagLogicPacked{}, 32};
         m_cfuncp->addVarsp(itp);
         // Replace the constants with the loop variable
-        replaceConsts(itp);
+        for (uint32_t k = 0; k < period; ++k) replaceConsts(m_body[k], itp);
         // Create the loop initializer
         AstNode* const initp
             = new AstAssign{flp, new AstVarRef{flp, itp, VAccess::WRITE}, new AstConst{flp, 0U}};
-        firstp->replaceWith(initp);
+        firstp->addHereThisAsNext(initp);
         // Create the loop
         AstLoop* const loopp = new AstLoop{flp};
         initp->addNextHere(loopp);
         // Add the loop body
-        loopp->addStmtsp(firstp);
+        for (AstNode* nodep = firstp; nodep != endp;) {
+            AstNode* const nextp = nodep->nextp();
+            loopp->addStmtsp(nodep->unlinkFrBack());
+            nodep = nextp;
+        }
         AstNode* const incp = new AstAssign{
             flp, new AstVarRef{flp, itp, VAccess::WRITE},
             new AstAdd{flp, new AstConst{flp, 1U}, new AstVarRef{flp, itp, VAccess::READ}}};
@@ -394,27 +423,49 @@ class ReloopVisitor final : public VNVisitor {
         return hoistInvariants(loopp, initp);
     }
 
-    // If 'startp' starts a run of statements that only differ in constants, which advance
-    // by a constant per statement, reroll the run into a loop, reducing code size. Returns the
-    // node now in place of 'startp', and the next statement that can start a run.
+    // If 'startp' starts a run of blocks of statements that only differ in constants, which
+    // advance by a constant per block, reroll the run into a loop, reducing code size. Returns
+    // the node now in place of 'startp', and the next statement that can start a run.
     std::pair<AstNode*, AstNode*> reroll(AstNode* startp) {
         AstNodeStmt* const firstp = VN_CAST(startp, NodeStmt);
-        if (!firstp || !ReloopAnalysis::gather(firstp, m_firstConsts, m_firstTypes)) {
-            return {startp, startp->nextp()};
+        if (!firstp) return {startp, startp->nextp()};
+        m_stmtps.clear();
+        m_stmtps.push_back(firstp);
+        // Gather the statements that can be in the loop body
+        uint32_t maxPeriod = 0;
+        for (; maxPeriod < MAX_PERIOD; ++maxPeriod) {
+            AstNodeStmt* const stmtp = stmt(maxPeriod);
+            if (!stmtp) break;
+            if (m_body.size() == maxPeriod) m_body.emplace_back();
+            BodyStmt& body = m_body[maxPeriod];
+            body.m_stmtp = stmtp;
+            if (!ReloopAnalysis::gather(stmtp, body.m_consts, body.m_types)) break;
         }
-        const std::pair<uint32_t, AstNodeStmt*> run = runLength(firstp);
-        const uint32_t n = run.first;
-        AstNodeStmt* const lastp = run.second;
-        if (n < m_limit) {
-            // A run starting before 'lastp' has the same strides, so ends at the same place.
-            // Skipping them makes this linear in the number of statements, not in the limit.
-            return {startp, lastp != firstp ? lastp : firstp->nextp()};
+        if (!maxPeriod) return {startp, startp->nextp()};
+        // The period covering the most statements, the shortest of those covering equally many
+        uint32_t period = 0;
+        uint32_t n = 0;
+        uint32_t singleN = 1;
+        for (uint32_t p = 1; p <= maxPeriod; ++p) {
+            const uint32_t pn = runLength(p);
+            if (p == 1) singleN = pn;
+            if (pn >= m_limit && pn * p > n * period) {
+                period = p;
+                n = pn;
+            }
         }
-        UINFO(6, "Reloop items=" << n << " " << firstp);
+        if (!period) {
+            // A run of single statements starting before its last statement has the same
+            // strides, so ends at the same place. Skipping them makes this linear in the number
+            // of statements, not in the limit.
+            return {startp, singleN > 1 ? stmt(singleN - 1) : firstp->nextp()};
+        }
+        runLength(period);  // Set the deltas of the period chosen
+        UINFO(6, "Reloop items=" << n << " period=" << period << " " << firstp);
         ++m_statReloops;
         m_statReItems += n;
-        AstNode* const nextp = lastp->nextp();
-        return {makeLoop(firstp, n), nextp};
+        AstNode* const nextp = m_stmtps[n * period - 1]->nextp();
+        return {makeLoop(period, n), nextp};
     }
 
     void rerollList(AstNode* headp) {
