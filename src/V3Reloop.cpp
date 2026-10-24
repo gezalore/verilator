@@ -30,6 +30,9 @@
 //
 //    Statements still execute in their original order.
 //
+//    Loop invariant expressions of the loop body that are evaluated on every
+//    iteration are computed once, into temporaries assigned before the loop.
+//
 //*************************************************************************
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
@@ -37,6 +40,8 @@
 #include "V3Reloop.h"
 
 #include "V3Stats.h"
+
+#include <unordered_set>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
@@ -137,6 +142,87 @@ public:
 };
 
 //######################################################################
+// Collects the maximal loop invariant subexpressions of an expression that are
+// evaluated whenever the expression is, and are worth computing into a temporary.
+
+class ReloopInvariants final : public VNVisitorConst {
+    // STATE
+    const std::unordered_set<const AstVar*>& m_writtenVars;  // Variables written in the loop
+    std::vector<AstNodeExpr*>& m_exprps;  // Invariant subexpressions found
+    bool m_always = true;  // Current expression is evaluated whenever the root is
+    bool m_invariant = true;  // Current expression is loop invariant
+
+    // METHODS
+    // Iterate the operands of 'nodep' with 'iterateOperands', then record 'nodep' in place of
+    // its operands if it is invariant
+    template <typename T_Iterate>
+    void visitExpr(AstNodeExpr* nodep, T_Iterate&& iterateOperands) {
+        const size_t mark = m_exprps.size();
+        bool invariant;
+        {
+            VL_RESTORER(m_invariant);
+            m_invariant = true;
+            iterateOperands();
+            // Pure, and the same value each time it is evaluated (unlike e.g. $random)
+            invariant = m_invariant && nodep->isPure() && nodep->isPredictOptimizable();
+        }
+        if (!invariant) {
+            m_invariant = false;
+            return;
+        }
+        if (!m_always || !nodep->dtypep()->skipRefp()->isIntegralOrPacked()) return;
+        m_exprps.resize(mark);
+        m_exprps.push_back(nodep);
+    }
+    // Iterate 'lhsp' always, and 'rhsp' only when 'lhsp' says so
+    void visitShortCircuit(AstNodeBiop* nodep) {
+        visitExpr(nodep, [&]() {
+            iterateConst(nodep->lhsp());
+            VL_RESTORER(m_always);
+            m_always = false;
+            iterateConst(nodep->rhsp());
+        });
+    }
+
+    // VISITORS
+    void visit(AstConst*) override {}
+    void visit(AstVarRef* nodep) override {
+        if (m_writtenVars.count(nodep->varp())) m_invariant = false;
+    }
+    void visit(AstCond* nodep) override {
+        visitExpr(nodep, [&]() {
+            iterateConst(nodep->condp());
+            VL_RESTORER(m_always);
+            m_always = false;
+            iterateConst(nodep->thenp());
+            iterateConst(nodep->elsep());
+        });
+    }
+    void visit(AstLogAnd* nodep) override { visitShortCircuit(nodep); }
+    void visit(AstLogOr* nodep) override { visitShortCircuit(nodep); }
+    void visit(AstLogIf* nodep) override { visitShortCircuit(nodep); }
+    void visit(AstNodeExpr* nodep) override {
+        visitExpr(nodep, [&]() { iterateChildrenConst(nodep); });
+    }
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+    // CONSTRUCTORS
+    ReloopInvariants(AstNodeExpr* nodep, const std::unordered_set<const AstVar*>& writtenVars,
+                     std::vector<AstNodeExpr*>& exprps)
+        : m_writtenVars{writtenVars}
+        , m_exprps{exprps} {
+        iterateConst(nodep);
+    }
+
+public:
+    // Append to 'exprps' the invariant subexpressions of 'nodep', given 'writtenVars'
+    static void collect(AstNodeExpr* nodep, const std::unordered_set<const AstVar*>& writtenVars,
+                        std::vector<AstNodeExpr*>& exprps) {
+        ReloopInvariants{nodep, writtenVars, exprps};
+    }
+};
+
+//######################################################################
 
 class ReloopVisitor final : public VNVisitor {
     // STATE
@@ -150,6 +236,7 @@ class ReloopVisitor final : public VNVisitor {
     std::vector<AstConst*> m_consts;  // Replaceable constants of the statement compared
     VDouble0 m_statReloops;  // Statistic tracking
     VDouble0 m_statReItems;  // Statistic tracking
+    VDouble0 m_statHoisted;  // Statistic tracking
 
     // METHODS
 
@@ -226,8 +313,50 @@ class ReloopVisitor final : public VNVisitor {
         }
     }
 
+    // Compute the loop invariant expressions of the assignments in 'loopp', which are evaluated
+    // on every iteration, into temporaries assigned before 'frontp'. Returns the first of these
+    // assignments, or 'frontp' if none.
+    AstNode* hoistInvariants(AstLoop* loopp, AstNode* frontp) {
+        // The variables written in the loop, unless it might write any variable
+        std::unordered_set<const AstVar*> writtenVars;
+        const bool writesAny = loopp->exists([&](AstNode* nodep) {
+            if (VN_IS(nodep, CStmt)) return true;
+            if (AstNodeExpr* const exprp = VN_CAST(nodep, NodeExpr)) {
+                if (!exprp->isPure()) return true;
+            }
+            if (const AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
+                if (!refp->access().isWriteOrRW()) return false;
+                // A function argument might be a reference to any variable
+                if (refp->varp()->isIO()) return true;
+                writtenVars.emplace(refp->varp());
+            }
+            return false;
+        });
+        if (writesAny) return frontp;
+        std::vector<AstNodeExpr*> exprps;
+        for (AstNode* stmtp = loopp->stmtsp(); stmtp; stmtp = stmtp->nextp()) {
+            if (AstNodeAssign* const assignp = VN_CAST(stmtp, NodeAssign)) {
+                ReloopInvariants::collect(assignp->rhsp(), writtenVars, exprps);
+            }
+        }
+        AstNode* headp = frontp;
+        for (AstNodeExpr* const exprp : exprps) {
+            FileLine* const flp = exprp->fileline();
+            AstVar* const varp = new AstVar{
+                flp, VVarType::STMTTEMP, "__Vilh" + std::to_string(++m_nTemps), exprp->dtypep()};
+            m_cfuncp->addVarsp(varp);
+            exprp->replaceWith(new AstVarRef{flp, varp, VAccess::READ});
+            AstNode* const assignp
+                = new AstAssign{flp, new AstVarRef{flp, varp, VAccess::WRITE}, exprp};
+            frontp->addHereThisAsNext(assignp);
+            if (headp == frontp) headp = assignp;
+            ++m_statHoisted;
+        }
+        return headp;
+    }
+
     // Replace 'firstp' and the following 'n - 1' strided copies of it with a loop. Returns the
-    // replacement, which is the loop initializer followed by the loop.
+    // first node of the replacement, which is the loop initializer followed by the loop.
     AstNode* makeLoop(AstNodeStmt* firstp, uint32_t n) {
         // Remove all but the first, which becomes the loop body
         for (uint32_t i = 1; i < n;) {
@@ -262,7 +391,7 @@ class ReloopVisitor final : public VNVisitor {
         loopp->addStmtsp(new AstLoopTest{flp, loopp, condp});
         UINFOTREE(9, initp, "", "new");
         UINFOTREE(9, loopp, "", "new");
-        return initp;
+        return hoistInvariants(loopp, initp);
     }
 
     // If 'startp' starts a run of statements that only differ in constants, which advance
@@ -284,8 +413,8 @@ class ReloopVisitor final : public VNVisitor {
         UINFO(6, "Reloop items=" << n << " " << firstp);
         ++m_statReloops;
         m_statReItems += n;
-        AstNode* const initp = makeLoop(firstp, n);
-        return {initp, initp->nextp()->nextp()};  // Next is after the initializer and the loop
+        AstNode* const nextp = lastp->nextp();
+        return {makeLoop(firstp, n), nextp};
     }
 
     void rerollList(AstNode* headp) {
@@ -328,6 +457,7 @@ public:
     ~ReloopVisitor() override {
         V3Stats::addStat("Optimizations, Reloops", m_statReloops);
         V3Stats::addStat("Optimizations, Reloop iterations", m_statReItems);
+        V3Stats::addStat("Optimizations, Reloop hoisted expressions", m_statHoisted);
     }
 };
 
