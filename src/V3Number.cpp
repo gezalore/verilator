@@ -1046,44 +1046,33 @@ string V3Number::toDecimalS() const VL_MT_STABLE {
 }
 
 string V3Number::toDecimalU() const VL_MT_STABLE {
-    const int maxdecwidth = (width() + 3) * 4 / 3;
-
-    // Or (maxdecwidth+7)/8], but can't have more than 4 BCD bits per word
-    V3Number bcd(this, maxdecwidth + 4);
-    V3Number tmp(this, maxdecwidth + 4);
-    V3Number tmp2(this, maxdecwidth + 4);
-
-    int from_bit = width() - 1;
-    // Skip all leading zeros
-    for (; from_bit >= 0 && bitIs0(from_bit); --from_bit) {}
-    // Double-dabble algorithm
-    for (; from_bit >= 0; --from_bit) {
-        // Any digits >= 5 need an add 3 (via tmp)
-        for (int nibble_bit = 0; nibble_bit < maxdecwidth; nibble_bit += 4) {
-            if (bcd.bitsValue(nibble_bit, 4) >= 5) {
-                tmp2.setAllBits0();
-                tmp2.setBit(nibble_bit, 1);  // Add 3, decomposed as two bits
-                tmp2.setBit(nibble_bit + 1, 1);
-                tmp.opAssign(bcd);
-                bcd.opAdd(tmp, tmp2);
-            }
+    // Divide by 10^9 word by word, for 9 digits at a time, so quadratic in the number of words
+    static constexpr uint32_t DIVISOR = 1000000000;
+    static constexpr int DIVISOR_DIGITS = 9;
+    std::vector<uint32_t> quotient;  // Least significant word first
+    quotient.reserve(words());
+    for (int i = 0; i < words(); ++i) {
+        // X and Z bits as 0, as bitIs1() reads them
+        quotient.push_back(m_data.num()[i].m_value & ~m_data.num()[i].m_valueX);
+    }
+    while (!quotient.empty() && !quotient.back()) quotient.pop_back();
+    std::string digits;  // Least significant first
+    while (!quotient.empty()) {
+        uint64_t remainder = 0;
+        for (size_t i = quotient.size(); i-- > 0;) {
+            const uint64_t dividend = (remainder << 32) | quotient[i];
+            quotient[i] = static_cast<uint32_t>(dividend / DIVISOR);
+            remainder = dividend % DIVISOR;
         }
-        // Shift; bcd = bcd << 1
-        tmp.opAssign(bcd);
-        bcd.opShiftL(tmp, V3Number(this, 32, 1));
-        // bcd[0] = this[from_bit]
-        if (bitIs1(from_bit)) bcd.setBit(0, 1);
+        while (!quotient.empty() && !quotient.back()) quotient.pop_back();
+        // All digits of the remainder, but for leading zeros of the most significant
+        for (int d = 0; d < DIVISOR_DIGITS && (remainder || !quotient.empty()); ++d) {
+            digits += static_cast<char>('0' + remainder % 10);
+            remainder /= 10;
+        }
     }
-
-    string output;
-    int lsb = (maxdecwidth - 1) & ~3;
-    for (; lsb > 0; lsb -= 4) {  // Skip leading zeros
-        if (bcd.bitsValue(lsb, 4)) break;
-    }
-    for (; lsb >= 0; lsb -= 4) {
-        output += static_cast<char>('0' + bcd.bitsValue(lsb, 4));  // 0..9
-    }
-    return output;
+    if (digits.empty()) return "0";
+    return std::string{digits.rbegin(), digits.rend()};
 }
 
 string V3Number::toRealString() const VL_MT_STABLE {
