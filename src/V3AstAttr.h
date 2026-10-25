@@ -1701,7 +1701,6 @@ constexpr bool operator==(VEdgeType::en lhs, const VEdgeType& rhs) { return lhs 
     /*    id,        iterated,  hasTrigs, firstIt, slow */ \
     macro(STATIC,    false,     false,    false,   true) \
     macro(INITIAL,   false,     false,    false,   true) \
-    macro(STL,       true,      true,     true,    true) \
     macro(SAMPLE,    false,     false,    false,   false) \
     macro(ICO,       true,      true,     true,    false) \
     macro(ACT,       true,      true,     false,   false) \

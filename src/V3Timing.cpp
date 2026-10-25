@@ -1378,15 +1378,16 @@ class TimingControlVisitor final : public VNVisitor {
             new AstAssign{flp, new AstVarRef{flp, tmpVarp, VAccess::WRITE}, tmpAssignRhsp});
         // If the RHS is different from the currently scheduled value, schedule the new assignment
         // The generation will increase, effectively 'descheduling' the previous assignment.
-        AstNodeExpr* const didNotInitp
-            = new AstLogNot{flp, new AstCExpr{flp, "vlSymsp->__Vm_didInit", 1}};
-        AstVarRef* const firstIterp
-            = new AstVarRef{flp, m_netlistp->stlFirstIterationp(), VAccess::READ};
+        // Also schedule if never scheduled before (generation is zero), even if the RHS equals
+        // the initial value of the temporary
+        AstNodeExpr* const neverScheduledp
+            = new AstEq{flp, new AstVarRef{flp, generationVarp, VAccess::READ},
+                        new AstConst{flp, AstConst::Unsized64{}, 0}};
         AstNodeExpr* const schedCondp
             = new AstLogOr{flp,
                            new AstNeq{flp, preAssignp->rhsp()->cloneTree(false),
                                       new AstVarRef{flp, tmpVarp, VAccess::READ}},
-                           new AstLogAnd{flp, didNotInitp, firstIterp}};
+                           neverScheduledp};
         alwaysp->addStmtsp(new AstIf{flp, schedCondp, forkp->unlinkFrBack()});
     }
     void visit(AstDisableFork* nodep) override {

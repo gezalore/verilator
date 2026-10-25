@@ -4174,18 +4174,14 @@ void VerilatedEvalLoop::evalImpl() {
 
     m_model.evalBegin();
 
-    // Initialization on first time step only
+    // Initialization on first time step only. Combinational logic is evaluated
+    // by the regular regions, via a trigger that fires on the first evaluation.
     if (VL_UNLIKELY(!m_model.m_didInit)) {
         VL_DEBUG_IF(VL_DBG_MSGF("+ Initial\n"););
         // Static initializers
         m_model.evalStatic();
         // Initial blocks
         m_model.evalInitial();
-        // The 'Settle' region, iterated until it converges
-        uint32_t stlIterCount = 0;
-        do {
-            checkConvergence(++stlIterCount, "Settle", &VerilatedModel::dumpTriggersStl);
-        } while (m_model.evalStl(stlIterCount == 1));
         m_model.m_didInit = true;
     }
 

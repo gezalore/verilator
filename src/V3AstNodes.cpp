@@ -2398,13 +2398,6 @@ AstFuncRef* AstNetlist::stdPackageProcessSelfp(FileLine* flp) const {
     processSelfp->classOrPackagep(v3Global.rootp()->stdPackageProcessp());
     return processSelfp;
 }
-AstVarScope* AstNetlist::stlFirstIterationp() {
-    if (!m_stlFirstIterationp) {
-        m_stlFirstIterationp = topScopep()->createTemp("__VstlFirstIteration", 1);
-    }
-    AstVarScope* const vscp = m_stlFirstIterationp;
-    return vscp;
-}
 void AstNetlist::timeprecisionMerge(FileLine*, const VTimescale& value) {
     const VTimescale prec = v3Global.opt.timeComputePrec(value);
     if (prec.isNone() || prec == m_timeprecision) {

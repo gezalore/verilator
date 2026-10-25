@@ -20,13 +20,13 @@
 //  - Gather and classify all logic in the design based on what triggers its execution
 //  - Schedule static, initial and final logic classes in source order
 //  - Break combinational cycles by introducing hybrid logic
-//  - Create 'settle' region that restores the combinational invariant
 //  - Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
 //    All clocks (signals referenced in an AstSenTree) generated via a blocking assignment
 //    (including combinationally generated signals) are computed within the act region.
 //  - Replicate combinational logic
 //  - Create input combinational logic region
-//  - Create the pre/act/nba triggers
+//  - Create the pre/act/nba triggers. An extra 'init' trigger fires on the first evaluation,
+//    and executes all combinational logic once to establish the combinational invariant.
 //  - Create the 'act' region evaluation function
 //  - Create the 'nba' region evaluation function
 //
@@ -151,18 +151,6 @@ void createEvalRegion(
 
         // Set the region's 'first iteration' trigger straight from the argument
         funcp->addStmtsp(trigKit.newExtraTriggerAssignment(firstIterArgp, firstIterTrigger));
-
-        // Only 'stl' also needs a module level flag, for design logic that reads
-        // it directly (see V3Timing). Those reads can be anywhere in the design,
-        // hence module level. Always created, even if nothing reads it.
-        // TODO: get rid of this special case
-        if (eval == VEval::STL) {
-            AstVarScope* const firstIterp = netlistp->stlFirstIterationp();
-            firstIterp->varp()->noReset(true);
-            firstIterp->varp()->isInternal(true);
-            funcp->addStmtsp(new AstAssign{flp, new AstVarRef{flp, firstIterp, VAccess::WRITE},
-                                           new AstVarRef{flp, firstIterArgp, VAccess::READ}});
-        }
     }
 
     {
@@ -381,50 +369,6 @@ void addVirtIfaceTriggerAssignments(AstNetlist* netlistp, AstCFunc* initFuncp,
         trigKit.addValueChangeTriggerAssignment(netlistp, initFuncp, entry.m_vscp, index);
         ++index;
     }
-}
-
-// Order the combinational logic to create the 'stl' region
-void createSettle(AstNetlist* netlistp, AstCFunc* const initFuncp, SenExprBuilder& senExprBulider,
-                  LogicClasses& logicClasses, const CovergroupRefBindings& cgRefBindings) {
-    // Clone, because ordering is destructive, but we still need them for the other regions
-    LogicByScope comb = logicClasses.m_comb.clone();
-    LogicByScope hybrid = logicClasses.m_hybrid.clone();
-
-    // We have an extra trigger denoting this is the first iteration of the settle loop
-    TriggerKit::ExtraTriggers extraTriggers;
-    const uint32_t firstIterationTrigger = extraTriggers.allocate("first iteration");
-
-    // Gather the relevant sensitivity expressions and create the trigger kit
-    const auto& senTreeps = getSenTreesUsedBy({&comb, &hybrid});
-    const TriggerKit trigKit = TriggerKit::create(netlistp, initFuncp, senExprBulider, {},
-                                                  senTreeps, "stl", extraTriggers, true, false);
-
-    // Add trigger indices (comb has none, so only do the hybrid)
-    addTriggerIndices(hybrid, trigKit, false);
-
-    // First trigger is for pure combinational triggers (first iteration)
-    const uint32_t inputChanged = trigKit.extraTriggerIndex(firstIterationTrigger);
-
-    // Create and the body function
-    AstCFunc* const stlFuncp = V3Order::order(
-        {&comb, &hybrid}, trigKit, trigKit.vscp(), cgRefBindings, "stl", false, true,
-        [=](const AstVarScope*, std::set<uint32_t>& triggers) { triggers.insert(inputChanged); });
-    util::splitCheck(stlFuncp);
-
-    // Create the region evaluation function
-    createEvalRegion(  //
-        netlistp, VEval::STL, firstIterationTrigger, trigKit,
-        // Use trigger
-        trigKit.vscp(), nullptr,
-        // Explicit condition
-        // Prep statements: Compute the current 'stl' triggers
-        [&trigKit] {
-            AstNodeStmt* const stmtp = trigKit.newCompBaseCall();
-            if (stmtp) stmtp->addNext(trigKit.newDumpCall(trigKit.vscp(), trigKit.name(), true));
-            return stmtp;
-        }(),
-        // Work statements: Invoke the 'stl' function
-        util::callVoidFunc(stlFuncp));
 }
 
 //============================================================================
@@ -835,11 +779,7 @@ void schedule(AstNetlist* netlistp) {
     AstScope* const scopeTopp = topScopep->scopep();
     SenExprBuilder senExprBuilder{scopeTopp};
 
-    // Step 6: Create 'settle' region that restores the combinational invariant
-    createSettle(netlistp, staticp, senExprBuilder, logicClasses, cgRefBindings);
-    if (v3Global.opt.stats()) V3Stats::statsStage("sched-settle");
-
-    // Step 7: Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
+    // Step 6: Partition the clocked and combinational (including hybrid) logic into pre/act/nba.
     // All clocks (signals referenced in an AstSenTree) generated via a blocking assignment
     // (including combinationally generated signals) are computed within the act region.
     LogicRegions logicRegions
@@ -855,7 +795,7 @@ void schedule(AstNetlist* netlistp) {
         V3Stats::statsStage("sched-partition");
     }
 
-    // Step 8: Replicate combinational logic
+    // Step 7: Replicate combinational logic
     LogicReplicas logicReplicas = replicateLogic(logicRegions);
     if (v3Global.opt.stats()) {
         addSizeStat("size of replicated logic: Input", logicReplicas.m_ico);
@@ -866,17 +806,19 @@ void schedule(AstNetlist* netlistp) {
         V3Stats::statsStage("sched-replicate");
     }
 
-    // Step 9: Create the input combinational logic
+    // Step 8: Create the input combinational logic
     createIcoRegion(netlistp, staticp, senExprBuilder, logicReplicas.m_ico, virtIfaceTriggers,
                     cgRefBindings);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-create-ico");
 
-    // Step 10: Create the triggers
+    // Step 9: Create the triggers
     AstVarScope* const dpiExportTriggerVscp = netlistp->dpiExportTriggerp();
     netlistp->dpiExportTriggerp(nullptr);  // Finished with this here
 
-    // We may have an extra trigger for variable updated in DPI exports
     TriggerKit::ExtraTriggers extraTriggers;
+    // Extra trigger firing on the first evaluation, to execute all combinational logic once
+    const uint32_t initTriggerIndex = extraTriggers.allocate("init");
+    // We may have an extra trigger for variable updated in DPI exports
     const uint32_t dpiExportTriggerIndex = dpiExportTriggerVscp
                                                ? extraTriggers.allocate("DPI export trigger")
                                                : std::numeric_limits<uint32_t>::max();
@@ -899,6 +841,12 @@ void schedule(AstNetlist* netlistp) {
     // Add post updates from the timing kit
     if (timingKit.m_postUpdates) trigKit.compBasep()->addStmtsp(timingKit.m_postUpdates);
 
+    {
+        AstVarScope* const initTriggerVscp = topScopep->createTemp("__VinitTrigger", 1);
+        initTriggerVscp->varp()->noReset(true);
+        staticp->addStmtsp(util::setVar(initTriggerVscp, 1));
+        trigKit.addExtraTriggerAssignment(initTriggerVscp, initTriggerIndex);
+    }
     if (dpiExportTriggerVscp) {
         trigKit.addExtraTriggerAssignment(dpiExportTriggerVscp, dpiExportTriggerIndex);
     }
@@ -911,7 +859,7 @@ void schedule(AstNetlist* netlistp) {
     // NBA for now. This can be revised if evidence is available that it would
     // be beneficial
 
-    // Step 11: Create the 'act' region evaluation function
+    // Step 10: Create the 'act' region evaluation function
 
     // Add the trigger indices of the input logic
     addTriggerIndices(logicRegions.m_pre, trigKit, true);
@@ -935,10 +883,17 @@ void schedule(AstNetlist* netlistp) {
                   addTriggeredIface(vscp, vifVscpToTrig, virtIfaceTriggers, triggers);
               }
           };
+    // Combinational logic in 'act' and 'nba' also runs on the 'init' trigger. Logic in other
+    // regions need not, as it is only replicas of logic in 'act' or 'nba'.
+    const V3Order::ExternalTriggersProvider externalAndInitTriggers
+        = [&](const AstVarScope* vscp, std::set<uint32_t>& triggers) {
+              externalTriggers(vscp, triggers);
+              triggers.insert(trigKit.extraTriggerIndex(initTriggerIndex));
+          };
 
-    AstCFunc* const actFuncp
-        = V3Order::order({&logicRegions.m_pre, &logicRegions.m_act, &logicReplicas.m_act}, trigKit,
-                         trigKit.vscp(), cgRefBindings, "act", false, false, externalTriggers);
+    AstCFunc* const actFuncp = V3Order::order(
+        {&logicRegions.m_pre, &logicRegions.m_act, &logicReplicas.m_act}, trigKit, trigKit.vscp(),
+        cgRefBindings, "act", false, false, externalAndInitTriggers);
     util::splitCheck(actFuncp);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-create-act");
 
@@ -952,14 +907,16 @@ void schedule(AstNetlist* netlistp) {
         // Add the trigger indices of the input logic
         for (LogicByScope* lbs : logic) addTriggerIndices(*lbs, trigKit, false);
 
+        const bool isNba = name == "nba";
         AstCFunc* const funcp
             = V3Order::order(logic, trigKit, trigVscp, cgRefBindings, name,
-                             name == "nba" && v3Global.opt.mtasks(), false, externalTriggers);
+                             isNba && v3Global.opt.mtasks(), false,
+                             isNba ? externalAndInitTriggers : externalTriggers);
 
         return {trigVscp, funcp};
     };
 
-    // Step 12: Create the 'nba' region evaluation function
+    // Step 11: Create the 'nba' region evaluation function
     const EvalKit nbaKit = order("nba", {&logicRegions.m_nba, &logicReplicas.m_nba});
     util::splitCheck(nbaKit.m_funcp);
     if (v3Global.opt.stats()) V3Stats::statsStage("sched-create-nba");
@@ -975,20 +932,20 @@ void schedule(AstNetlist* netlistp) {
         return kit;
     };
 
-    // Step 13: Create the 'obs' region evaluation function
+    // Step 12: Create the 'obs' region evaluation function
     const EvalKit obsKit = orderIfNonEmpty("obs", {&logicRegions.m_obs, &logicReplicas.m_obs});
 
-    // Step 14: Create the 'react' region evaluation function
+    // Step 13: Create the 'react' region evaluation function
     const EvalKit reactKit
         = orderIfNonEmpty("react", {&logicRegions.m_react, &logicReplicas.m_react});
 
-    // Step 15: Create the 'postponed' region evaluation function
+    // Step 14: Create the 'postponed' region evaluation function
     createPostponed(netlistp, logicClasses);
 
-    // Step 16: Populate the eval entry point function of each region of a time step
+    // Step 15: Populate the eval entry point function of each region of a time step
     createEval(netlistp, trigKit, actKit, nbaKit, obsKit, reactKit, timingKit);
 
-    // Step 17: Add neccessary evaluation before awaits
+    // Step 16: Add neccessary evaluation before awaits
     if (AstCCall* const readyp = timingKit.createReady(trigKit.vscp())) {
         staticp->addStmtsp(readyp->makeStmt());
         beforeTrigVisitor(netlistp, senExprBuilder, trigKit);
@@ -1024,9 +981,6 @@ void schedule(AstNetlist* netlistp) {
                                     static_cast<uint32_t>(trigAccDTypep->left())}}});
         staticp->addStmtsp(loopp);
     }
-
-    // Step 18: Clean up
-    netlistp->clearStlFirstIterationp();
 
     if (v3Global.opt.stats()) {
         // A sample() call resolved to the union over its covergroup's constructions reads more

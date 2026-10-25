@@ -124,15 +124,6 @@ public:
         m_entries.back().m_activep->addStmtsp(logicp);
     };
 
-    // Create copy, with the AstActives cloned
-    LogicByScope clone() const {
-        LogicByScope result;
-        for (const Entry& entry : m_entries) {
-            result.add(entry.m_scopep, entry.m_activep->cloneTree(false));
-        }
-        return result;
-    }
-
     // Delete actives (they should all be empty)
     void deleteActives() {
         for (const Entry& entry : m_entries) {

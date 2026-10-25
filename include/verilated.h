@@ -386,7 +386,6 @@ private:
     virtual void evalStatic() = 0;
     virtual void evalInitial() = 0;
     virtual void evalSample() = 0;
-    virtual bool evalStl(bool firstIteration) = 0;
     virtual bool evalIco(bool firstIteration) = 0;
     virtual bool evalAct() = 0;
     virtual bool evalInact() = 0;
@@ -394,7 +393,6 @@ private:
     virtual bool evalObs() = 0;
     virtual bool evalReact() = 0;
     virtual void evalPostponed() = 0;
-    virtual void dumpTriggersStl() = 0;
     virtual void dumpTriggersIco() = 0;
     virtual void dumpTriggersAct() = 0;
     virtual void dumpTriggersNba() = 0;
