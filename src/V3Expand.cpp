@@ -56,6 +56,7 @@ VL_DEFINE_DEBUG_FUNCTIONS;
     macro(ASSIGN_SEL_UNALIGNED) \
     macro(ASSIGN_SHIFTL) \
     macro(ASSIGN_SHIFTR) \
+    macro(ASSIGN_STREAML) \
     macro(ASSIGN_TO_SEL_CONST_NARROW) \
     macro(ASSIGN_TO_SEL_CONST_WIDE) \
     macro(ASSIGN_TO_SEL_VAR_NARROW) \
@@ -1099,6 +1100,33 @@ class ExpandVisitor final : public VNVisitor {
         }
         return true;
     }
+    bool expandWide(AstNodeAssign* nodep, AstStreamL* rhsp) {
+        // Each result word is the stream of a narrow part of the operand, which can use the
+        // fast narrow implementation, if the slices do not straddle the parts
+        AstNodeExpr* const fromp = rhsp->lhsp();
+        const int width = rhsp->widthMin();
+        if (!VN_IS(fromp, VarRef) || fromp->widthMin() != width) return false;
+        // Only the slice sizes EmitCFunc uses the fast narrow implementation for
+        const uint32_t sliceSize = VN_AS(rhsp->rhsp(), Const)->toUInt();
+        if (sliceSize > sizeof(uint32_t) || VN_AS(rhsp->rhsp(), Const)->num().countOnes() != 1
+            || width % sliceSize) {
+            return false;
+        }
+        if (!doExpandWide(rhsp)) return false;
+        didPattern(VExpandPattern::ASSIGN_STREAML, nodep);
+        FileLine* const fl = rhsp->fileline();
+        for (int w = 0; w < VL_WORDS_I(width); ++w) {
+            // Result word 'w' holds the reversed slices starting 'w' words below the MSB
+            const int msb = width - w * VL_EDATASIZE;
+            const int lsb = std::max(msb - VL_EDATASIZE, 0);
+            AstStreamL* const newp
+                = new AstStreamL{fl, new AstSel{fl, fromp->cloneTreePure(true), lsb, msb - lsb},
+                                 rhsp->rhsp()->cloneTree(false)};
+            newp->dtypeSetLogicSized(msb - lsb, VSigning::UNSIGNED);
+            addWordAssign(nodep, w, newp);
+        }
+        return true;
+    }
 
     void visitEqNeq(AstNodeBiop* nodep) {
         if (nodep->user1SetOnce()) return;  // Process once
@@ -1258,6 +1286,8 @@ class ExpandVisitor final : public VNVisitor {
             } else if (AstShiftR* const rhsp = VN_CAST(nodep->rhsp(), ShiftR)) {
                 did = expandWideShift(nodep, rhsp, /* isLeftShift: */ false);
             } else if (AstCond* const rhsp = VN_CAST(nodep->rhsp(), Cond)) {
+                did = expandWide(nodep, rhsp);
+            } else if (AstStreamL* const rhsp = VN_CAST(nodep->rhsp(), StreamL)) {
                 did = expandWide(nodep, rhsp);
             }
         } else if (AstSel* const lhsp = VN_CAST(nodep->lhsp(), Sel)) {
