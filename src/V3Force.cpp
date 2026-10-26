@@ -1294,6 +1294,20 @@ class ForceConvertVisitor final : public VNVisitor {
                     *varInfo, basep,
                     ForceState::buildFlattenIndexExpr(flp, rangeInfo.m_arrayInfo));
                 if (selp) { forceReadp = ForceState::rebuildSelPath(lhsp, forceReadp); }
+            } else if (selp && selp->fromp() == lhsVarRefp && !varInfo->m_forceRdVscp
+                       && releasedVarp->dtypep()->isWide()) {
+                // Read only the released bits, not the whole wide variable
+                AstVarRef* const refp = lhsVarRefp->cloneTreePure(false);
+                refp->access(VAccess::READ);
+                ForceState::markNonReplaceable(refp);
+                AstCMethodHard* const callp = new AstCMethodHard{
+                    flp, new AstVarRef{flp, varInfo->m_forceVecVscp, VAccess::READ},
+                    VCMethod::FORCE_READ_SEL, ForceState::makeConst32(flp, releasedVarp->width())};
+                callp->addPinsp(m_state.addRhsValueReads(*varInfo, refp));
+                callp->addPinsp(selp->lsbp()->cloneTreePure(false));
+                callp->addPinsp(ForceState::makeConst32(flp, selp->widthConst()));
+                callp->dtypeFrom(selp);
+                forceReadp = callp;
             } else {
                 forceReadp
                     = selp ? ForceState::rebuildSelPath(
