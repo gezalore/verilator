@@ -883,11 +883,14 @@ class AwaitBeforeTrigVisitor final : public VNVisitor {
         return usedTrigsToUsingTrees;
     }
 
-    // Returns a CCall to a before-trigger function for a given SenTree,
-    // Constructs such a function if it doesn't exist yet
-    AstCCall* getBeforeTriggerStmt(AstSenTree* const senTreep) {
+    // Returns a CCall to a before-trigger function for a given SenTree, awaited via scheduler
+    // 'schedp'. Constructs such a function if it doesn't exist yet
+    AstCCall* getBeforeTriggerStmt(AstSenTree* const senTreep, AstNodeExpr* const schedp) {
         FileLine* const flp = senTreep->fileline();
         if (!senTreep->user1p()) {
+            // Each SenTree has its own scheduler, record it only once, so it is marked ready
+            // only once
+            m_senTreeToSched.emplace_back(senTreep, schedp);
             AstCFunc* const funcp = util::makeSubFunction(
                 m_netlistp, m_beforeTriggerFuncUniqueName.get(senTreep), false);
             senTreep->user1p(funcp);
@@ -919,7 +922,8 @@ class AwaitBeforeTrigVisitor final : public VNVisitor {
         // Check whether it is a CAwait for a VCMethod::SCHED_TRIGGER
         if (const AstCMethodHard* const cMethodHardp = VN_CAST(nodep->exprp(), CMethodHard)) {
             if (cMethodHardp->method() == VCMethod::SCHED_TRIGGER) {
-                AstCCall* const beforeTrigp = getBeforeTriggerStmt(nodep->sentreep());
+                AstCCall* const beforeTrigp
+                    = getBeforeTriggerStmt(nodep->sentreep(), cMethodHardp->fromp());
 
                 // Add eventDescription argument value to a CCall - it is used for --runtime-debug
                 AstNode* const pinp = cMethodHardp->pinsp()->nextp()->nextp();
@@ -928,7 +932,6 @@ class AwaitBeforeTrigVisitor final : public VNVisitor {
 
                 // Call the before-trigger function before the CAwait
                 nodep->addHereThisAsNext(beforeTrigp->makeStmt());
-                m_senTreeToSched.emplace_back(nodep->sentreep(), cMethodHardp->fromp());
             }
         }
         nodep->clearSentreep();  // Clear as these sentrees will get deleted later
