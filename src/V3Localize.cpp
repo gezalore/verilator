@@ -118,6 +118,8 @@ class LocalizeVisitor final : public VNVisitor {
                     = new AstVar{oldVarp->fileline(), oldVarp->varType(), newName, oldVarp};
                 newVarp->funcLocal(true);
                 newVarp->noReset(oldVarp->noReset());
+                // Always assigned before read, unless a block temp read before written
+                if (!nodep->user1()) newVarp->noCReset(true);
                 newVarp->noSubst(oldVarp->noSubst());
                 funcp->addVarsp(newVarp);
 

@@ -517,6 +517,8 @@ class DelayedVisitor final : public VNVisitor {
         if (VN_IS(exprp, Const)) return exprp;
         // TODO: there are some const variables that could be simply referenced here
         AstVarScope* const tmpVscp = m_dlyTmps.make(flp, scopep, exprp->dtypep(), name);
+        // Only read after this assignment, so needs no reset
+        tmpVscp->varp()->noReset(true);
         insertp->addHereThisAsNext(
             new AstAssign{flp, new AstVarRef{flp, tmpVscp, VAccess::WRITE}, exprp});
         return new AstVarRef{flp, tmpVscp, VAccess::READ};
