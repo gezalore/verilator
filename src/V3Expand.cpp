@@ -453,36 +453,35 @@ class ExpandVisitor final : public VNVisitor {
         // Simplify the shift amount, in case it becomes a constant
         V3Const::constifyEditCpp(rhsp->rhsp());
 
-        // If it's a constant shift by whole words, expand it so V3Subst can substitute it
+        // If it's a constant shift, expand it so V3Subst can substitute it. Each result word is
+        // made from at most two words of the source, words outside of the source are zero.
         if (const AstConst* const rhsConstp = VN_CAST(rhsp->rhsp(), Const)) {
-            const uint32_t shiftBits = rhsConstp->toUInt();
-            if (VL_BITBIT_E(shiftBits) == 0) {
-                const int widthWords = nodep->widthWords();
-                const int shiftWords = std::min<int>(VL_BITWORD_E(shiftBits), widthWords);
-                FileLine* const flp = rhsp->fileline();
+            // Clamped, so it fits in an int, everything is shifted out either way
+            const uint32_t shiftBits
+                = std::min<uint32_t>(rhsConstp->toUInt(), nodep->widthWords() * VL_EDATASIZE);
+            const uint32_t loShift = VL_BITBIT_E(shiftBits);
+            FileLine* const flp = rhsp->fileline();
+            AstNodeExpr* const lhsp = rhsp->lhsp();
+            didPattern(isLeftShift ? VExpandPattern::ASSIGN_SHIFTL : VExpandPattern::ASSIGN_SHIFTR,
+                       nodep);
+            for (int w = 0; w < nodep->widthWords(); ++w) {
                 if (isLeftShift) {
-                    didPattern(VExpandPattern::ASSIGN_SHIFTL, nodep);
-                    // Low words of the result are zero
-                    for (int w = 0; w < shiftWords; ++w) {
-                        addWordAssign(nodep, w, new AstConst{flp, AstConst::SizedEData{}, 0});
-                    }
-                    // High words of the result are copied from higher words of the source
-                    for (int w = shiftWords; w < widthWords; ++w) {
-                        addWordAssign(nodep, w, newAstWordSelClone(rhsp->lhsp(), w - shiftWords));
-                    }
-                } else {
-                    didPattern(VExpandPattern::ASSIGN_SHIFTR, nodep);
-                    // Low words of the result are copied from higher words of the source
-                    for (int w = 0; w < widthWords - shiftWords; ++w) {
-                        addWordAssign(nodep, w, newAstWordSelClone(rhsp->lhsp(), w + shiftWords));
-                    }
-                    // High words of the result are zero
-                    for (int w = widthWords - shiftWords; w < widthWords; ++w) {
-                        addWordAssign(nodep, w, new AstConst{flp, AstConst::SizedEData{}, 0});
-                    }
+                    addWordAssign(nodep, w, newWordGrabShift(flp, w, lhsp, shiftBits));
+                    continue;
                 }
-                return true;
+                const int lword = w + VL_BITWORD_E(shiftBits);
+                AstNodeExpr* newp = newAstWordSelClone(lhsp, lword);
+                if (loShift) {
+                    newp = new AstOr{
+                        flp,
+                        new AstShiftL{flp, newAstWordSelClone(lhsp, lword + 1),
+                                      new AstConst{flp, VL_EDATASIZE - loShift}, VL_EDATASIZE},
+                        new AstShiftR{flp, newp, new AstConst{flp, loShift}, VL_EDATASIZE}};
+                    newp = V3Const::constifyEditCpp(newp);
+                }
+                addWordAssign(nodep, w, newp);
             }
+            return true;
         }
 
         return false;
