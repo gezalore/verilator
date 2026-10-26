@@ -190,6 +190,8 @@ class TimingSuspendableVisitor final : public VNVisitor {
     VMemberMap m_memberMap;  // Member names cached for fast lookup
     AstClass* m_classp = nullptr;  // Current class
     AstNode* m_procp = nullptr;  // NodeProcedure/CFunc/Begin we're under
+    const AstActive* m_activep = nullptr;  // Current active
+    bool m_inEdgeAlways = false;  // In the process of an always with only edge sensitivities
     uint8_t m_underFork = F_NONE;  // F_NONE or flags of a fork we are under
     V3Graph m_suspGraph;  // Dependency graph where a node is a dependency of another if it being
                           // suspendable makes the other node suspendable
@@ -267,9 +269,21 @@ class TimingSuspendableVisitor final : public VNVisitor {
         m_procp = nodep;
         getNeedsProcDepVtx(nodep);
         addFlags(nodep, T_ALLOCS_PROC);
+        VL_RESTORER(m_inEdgeAlways);
+        m_inEdgeAlways = false;
         if (VN_IS(nodep, Always)) {
             UINFO(9, "Always does " << (nodep->needProcess() ? "" : "NOT ") << "need process");
+            const AstSenItem* itemp = m_activep->sentreep()->sensesp();
+            m_inEdgeAlways = itemp;
+            for (; itemp; itemp = VN_AS(itemp->nextp(), SenItem)) {
+                m_inEdgeAlways &= itemp->edgeType().anEdge();
+            }
         }
+        iterateChildren(nodep);
+    }
+    void visit(AstActive* nodep) override {
+        VL_RESTORER(m_activep);
+        m_activep = nodep;
         iterateChildren(nodep);
     }
     void visit(AstDisableFork* nodep) override {
@@ -305,7 +319,9 @@ class TimingSuspendableVisitor final : public VNVisitor {
     }
     void visit(AstCFunc* nodep) override {
         VL_RESTORER(m_procp);
+        VL_RESTORER(m_inEdgeAlways);
         m_procp = nodep;
+        m_inEdgeAlways = false;
         iterateChildren(nodep);
         if (nodep->needProcess()) addFlags(nodep, T_FORCES_PROC | T_NEEDS_PROC);
         DepVtx* const sVxp = getSuspendDepVtx(nodep);
@@ -385,10 +401,23 @@ class TimingSuspendableVisitor final : public VNVisitor {
             m_underFork |= F_MIGHT_SUSPEND;
         }
         m_underFork |= F_MIGHT_NEED_PROC;
+        // The forked processes are not the edge triggered process
+        VL_RESTORER(m_inEdgeAlways);
+        m_inEdgeAlways = false;
         iterateChildren(nodep);
     }
     void visit(AstAssignDly* nodep) override {
         if (!VN_IS(m_procp, NodeProcedure)) v3Global.setUsesTiming();
+        // An intra-assignment timing control is moved into a forked process with the update,
+        // so it does not suspend the containing process. Only done in edge triggered
+        // processes (e.g.: flops with delayed outputs), as it changes what triggers a process
+        // sensitive to value changes at time zero.
+        if (nodep->timingControlp() && m_inEdgeAlways) {
+            v3Global.setUsesTiming();
+            iterateAndNextNull(nodep->rhsp());
+            iterateAndNextNull(nodep->lhsp());
+            return;
+        }
         visit(static_cast<AstNode*>(nodep));
     }
     void visit(AstFireEvent* nodep) override {
