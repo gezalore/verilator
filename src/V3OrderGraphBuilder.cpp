@@ -404,6 +404,16 @@ class OrderGraphBuilder final : public VNVisitor {
     void visit(AstCoverToggle* nodep) override {  //
         iterateLogic(nodep);
     }
+    void visit(AstNbaCommit* nodep) override {
+        UASSERT_OBJ(m_inPost, nodep, "AstNbaCommit should be in AstAlwaysPost");
+        // Commit the NBAs deferred by clocked logic in the same pass, with the other NBAs. Like
+        // any clocked reader, that logic is ordered before the post vertex of the queue. The
+        // writes of the queue are ignored (see V3Delayed), so add the edge writing it would.
+        OrderVarVertex* const postVxp
+            = getVarVertex(nodep->queuep()->varScopep(), VarVertexType::POST);
+        m_graphp->addHardEdge(postVxp, m_logicVxp, WEIGHT_POST);
+        iterateChildren(nodep);
+    }
 
     //--- Ignored nodes
     void visit(AstVar*) override {}

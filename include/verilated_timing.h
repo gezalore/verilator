@@ -394,6 +394,41 @@ public:
 };
 
 //=============================================================================
+// VlNbaQueue stores the coroutines of nonblocking assignments deferred to the NBA region. Each
+// has evaluated the operands of its update, and performs it when resumed by commit().
+
+class VlNbaQueue final {
+    // TYPES
+    using VlCoroutineVec = std::vector<VlCoroutineHandle>;
+
+    // MEMBERS
+    VlCoroutineVec m_deferred;  // Coroutines awaiting the commit, in the order they were deferred
+    VlCoroutineVec m_committing;  // Coroutines being resumed. As member to avoid reallocations
+    bool m_becameNonEmpty = false;  // Set when deferring into the empty queue
+
+public:
+    // METHODS
+    // Whether a coroutine was deferred into the empty queue since the last call or commit
+    bool becameNonEmpty() { return std::exchange(m_becameNonEmpty, false); }
+    // Resume the deferred coroutines, in the order they were deferred
+    void commit();
+    // Used by coroutines for co_awaiting the commit
+    auto defer() {
+        struct Awaitable final {
+            VlNbaQueue& queue;
+
+            bool await_ready() const { return false; }  // Always suspend
+            void await_suspend(std::coroutine_handle<VlPromise> coro) {
+                if (queue.m_deferred.empty()) queue.m_becameNonEmpty = true;
+                queue.m_deferred.emplace_back(coro, nullptr, VlFileLineDebug{VL_UNKNOWN, 0});
+            }
+            void await_resume() const {}
+        };
+        return Awaitable{*this};
+    }
+};
+
+//=============================================================================
 // VlForkSync is used to manage fork..join and fork..join_any constructs.
 
 // Shared fork..join state, because VlForkSync is copied into generated coroutine frames.

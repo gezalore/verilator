@@ -13,12 +13,14 @@ test.scenarios('simulator')
 
 test.top_filename = "t/t_procedure_nba.v"
 
-test.compile(verilator_flags2=["--binary", "--stats", "-DPROCEDURE=initial"])
+test.compile(verilator_flags2=[
+    "--binary", "--stats", "-fno-decompose", "-fno-bitblast", "-DPROCEDURE=initial"
+])
 
 test.file_grep(test.stats, r'Scheduling, \'act\' extra triggers\s+(\d+)', 0)
 test.file_grep(test.stats, r'Scheduling, \'act\' pre triggers\s+(\d+)', 0)
 test.file_grep(test.stats, r'Scheduling, \'act\' sense triggers\s+(\d+)', 3)
-test.file_grep(test.stats, r'Procedures needing initial NBA trigger\s+(\d+)', 100)
+test.file_grep(test.stats, r'NBA, variables using Generic scheme\s+(\d+)', 2)
 
 test.execute()
 

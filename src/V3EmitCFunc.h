@@ -838,6 +838,10 @@ public:
         iterateConst(nodep->exprp());
         puts(";\n");
     }
+    void visit(AstNbaCommit* nodep) override {
+        iterateConst(nodep->queuep());
+        puts(".commit();\n");
+    }
     void visit(AstCNew* nodep) override {
         if (VN_IS(nodep->dtypep(), VoidDType)) {  // super.new case
             putsDecoration(nodep, "/*super.new*/");

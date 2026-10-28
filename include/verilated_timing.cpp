@@ -278,6 +278,20 @@ void VlDynamicTriggerScheduler::dump() const {
 #endif
 
 //======================================================================
+// VlNbaQueue:: Methods
+
+void VlNbaQueue::commit() {
+    std::swap(m_deferred, m_committing);
+    for (VlCoroutineHandle& coro : m_committing) coro.resume();
+    m_committing.clear();
+    m_becameNonEmpty = false;
+    // After the defer(), a coroutine only does its update, so never defers again
+    if (VL_UNLIKELY(!m_deferred.empty())) {  // LCOV_EXCL_START
+        VL_FATAL_MT(__FILE__, __LINE__, "", "Internal: NBA deferred while committing");
+    }  // LCOV_EXCL_STOP
+}
+
+//======================================================================
 // VlForkSync:: Methods
 
 void VlProcess::forkSyncOnKill(std::shared_ptr<VlForkSyncState> forkSyncp) {
