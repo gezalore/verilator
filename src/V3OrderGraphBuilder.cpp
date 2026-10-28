@@ -344,10 +344,21 @@ class OrderGraphBuilder final : public VNVisitor {
             }
         }
     }
+    // A call deferring an NBA in the function called accesses the queue of the deferred NBAs
+    // (see V3Delayed), ordering it before their commit, and serializing it with the others
+    void accountDeferringCall(AstNodeCCall* nodep) {
+        if (!nodep->mayDefer()) return;
+        accountVarAccess(v3Global.rootp()->nbaQueuep(), VAccess::READWRITE, nodep);
+    }
+    void visit(AstNodeCCall* nodep) override {
+        iterateChildren(nodep);
+        accountDeferringCall(nodep);
+    }
     // A covergroup sample() is not inlined and may read design signals through cross-scope
     // references held by the covergroup. This attributes those references to the calling block.
     void visit(AstCMethodCall* nodep) override {
         iterateChildren(nodep);
+        accountDeferringCall(nodep);
         AstCFunc* const funcp = nodep->funcp();
         if (!funcp->isCovergroupSample()) return;
         // Since sample is a built-in, we never expect recursion.
