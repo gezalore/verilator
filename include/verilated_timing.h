@@ -197,6 +197,10 @@ public:
     // Are there coroutines to resume in the inactive region after a #0 delay?
     bool awaitingZeroDelay() const { return !m_context.gotFinish() && !m_zeroDelayed.empty(); }
     void cleanupForevered() { m_forevered.clear(); };
+    // Make sure there is a time slot at 'time', by resuming nothing then if needed
+    void wakeAt(uint64_t time) {
+        if (m_queue.empty() || m_queue.cbegin()->first > time) m_queue.emplace(time, nullptr);
+    }
 #ifdef VL_DEBUG
     void dump() const;
 #endif
@@ -395,37 +399,63 @@ public:
 
 //=============================================================================
 // VlNbaQueue stores the coroutines of nonblocking assignments deferred to the NBA region. Each
-// has evaluated the operands of its update, and performs it when resumed by commit().
+// has evaluated the operands of its update, and performs it when resumed by commit(). Those
+// deferred with a delay are committed in the NBA region of the time slot the delay ends in.
 
 class VlNbaQueue final {
     // TYPES
     using VlCoroutineVec = std::vector<VlCoroutineHandle>;
 
     // MEMBERS
+    VerilatedContext& m_context;  // Context to get current time from
     VlCoroutineVec m_deferred;  // Coroutines awaiting the commit, in the order they were deferred
     VlCoroutineVec m_committing;  // Coroutines being resumed. As member to avoid reallocations
+    // Coroutines deferred with a delay, by the time they await the commit from
+    std::multimap<uint64_t, VlCoroutineHandle> m_delayed;
     bool m_becameNonEmpty = false;  // Set when deferring into the empty queue
 
+    // METHODS
+    // Await the commit with the coroutines whose delay ended
+    void deferDelayed();
+
 public:
+    // CONSTRUCTORS
+    explicit VlNbaQueue(VerilatedContext& context)
+        : m_context{context} {}
     // METHODS
     // Whether a coroutine was deferred into the empty queue since the last call or commit
-    bool becameNonEmpty() { return std::exchange(m_becameNonEmpty, false); }
+    bool becameNonEmpty() {
+        if (!m_delayed.empty() && m_delayed.cbegin()->first <= m_context.time()) deferDelayed();
+        return std::exchange(m_becameNonEmpty, false);
+    }
     // Resume the deferred coroutines, in the order they were deferred
     void commit();
-    // Used by coroutines for co_awaiting the commit
-    auto defer() {
+    // Make sure there is a time slot when the next coroutine deferred with a delay is due
+    void wake(VlDelayScheduler& delaySched) const {
+        if (!m_delayed.empty()) delaySched.wakeAt(m_delayed.cbegin()->first);
+    }
+    // Used by coroutines for co_awaiting the commit after 'delay'
+    auto deferAfter(uint64_t delay) {
         struct Awaitable final {
             VlNbaQueue& queue;
+            const uint64_t delay;
 
             bool await_ready() const { return false; }  // Always suspend
             void await_suspend(std::coroutine_handle<VlPromise> coro) {
+                VlCoroutineHandle handle{coro, nullptr, VlFileLineDebug{VL_UNKNOWN, 0}};
+                if (delay) {
+                    queue.m_delayed.emplace(queue.m_context.time() + delay, std::move(handle));
+                    return;
+                }
                 if (queue.m_deferred.empty()) queue.m_becameNonEmpty = true;
-                queue.m_deferred.emplace_back(coro, nullptr, VlFileLineDebug{VL_UNKNOWN, 0});
+                queue.m_deferred.push_back(std::move(handle));
             }
             void await_resume() const {}
         };
-        return Awaitable{*this};
+        return Awaitable{*this, delay};
     }
+    // Used by coroutines for co_awaiting the commit
+    auto defer() { return deferAfter(0); }
 };
 
 //=============================================================================

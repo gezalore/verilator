@@ -1604,6 +1604,7 @@ class AstNetlist final : public AstNode {
     // @astgen ptr := m_stdPackageProcessp : Optional[AstClass]  // SystemVerilog std process class
     // @astgen ptr := m_dpiExportTriggerp : Optional[AstVarScope]  // DPI export trigger variable
     // @astgen ptr := m_delaySchedulerp : Optional[AstVar]  // Delay scheduler variable
+    // @astgen ptr := m_delaySenTreep : Optional[AstSenTree]  // Delay scheduler sensitivity
     // @astgen ptr := m_nbaQueuep : Optional[AstVarScope]  // Queue of NBAs deferred (V3Delayed)
     // @astgen ptr := m_topScopep : Optional[AstTopScope]  // Singleton AstTopScope
     // @astgen ptr := m_stlFirstIterationp: Optional[AstVarScope]  // Settle first iteration flag
@@ -1660,6 +1661,8 @@ public:
     void dpiExportTriggerp(AstVarScope* varScopep) { m_dpiExportTriggerp = varScopep; }
     AstVar* delaySchedulerp() const { return m_delaySchedulerp; }
     void delaySchedulerp(AstVar* const varScopep) { m_delaySchedulerp = varScopep; }
+    AstSenTree* delaySenTreep() const { return m_delaySenTreep; }
+    void delaySenTreep(AstSenTree* const senTreep) { m_delaySenTreep = senTreep; }
     AstVarScope* nbaQueuep() const { return m_nbaQueuep; }
     void nbaQueuep(AstVarScope* const varScopep) { m_nbaQueuep = varScopep; }
     void stdPackagep(AstPackage* const packagep) { m_stdPackagep = packagep; }

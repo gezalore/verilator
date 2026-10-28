@@ -54,11 +54,10 @@ class ResumeActiveBuilder final {
     AstNodeStmt* m_postUpdatesp = nullptr;  // Post updates for the trigger eval function
 
     // METHODS
-    // Create an active with a timing scheduler resume() call
-    void createResumeActive(AstCAwait* const awaitp) {
-        AstCMethodHard* const methodp = VN_AS(awaitp->exprp(), CMethodHard);
+    // Create an active with a timing scheduler resume() call, resuming on 'sentreep' those that
+    // 'methodp', a method of the scheduler, suspended
+    void createResumeActive(AstSenTree* sentreep, const AstCMethodHard* methodp) {
         AstVarScope* const schedp = VN_AS(methodp->fromp(), VarRef)->varScopep();
-        AstSenTree* const sentreep = awaitp->sentreep();
         FileLine* const flp = sentreep->fileline();
         // Create a resume() call on the timing scheduler
         AstNodeExpr* const schedRefp = new AstVarRef{flp, schedp, VAccess::READWRITE};
@@ -72,7 +71,7 @@ class ResumeActiveBuilder final {
         } else if (basicp->isDynamicTriggerScheduler()) {
             AstCMethodHard* const postp = resumep->cloneTree(false);
             postp->method(VCMethod::SCHED_DO_POST_UPDATES);
-            UASSERT_OBJ(!m_postUpdatesp, awaitp, "Multiple dynamic trigger schedulers");
+            UASSERT_OBJ(!m_postUpdatesp, methodp, "Multiple dynamic trigger schedulers");
             m_postUpdatesp = postp->makeStmt();
         }
         // Put it in an active
@@ -84,9 +83,18 @@ class ResumeActiveBuilder final {
     // CONSTRUCTORS
     explicit ResumeActiveBuilder(AstNetlist* netlistp)
         : m_scopeTopp{netlistp->topScopep()->scopep()} {
+        // The delay scheduler also resumes when NBAs deferred with a delay are due, even if
+        // nothing awaits it (see V3Delayed)
+        if (AstSenTree* const sentreep = netlistp->delaySenTreep()) {
+            sentreep->user1(true);
+            createResumeActive(sentreep, VN_AS(sentreep->sensesp()->sensp(), CMethodHard));
+            netlistp->delaySenTreep(nullptr);
+        }
         netlistp->foreach([&](AstCAwait* awaitp) {
             AstSenTree* const sentreep = awaitp->sentreep();
-            if (sentreep && !sentreep->user1SetOnce()) createResumeActive(awaitp);
+            if (sentreep && !sentreep->user1SetOnce()) {
+                createResumeActive(sentreep, VN_AS(awaitp->exprp(), CMethodHard));
+            }
         });
     }
 

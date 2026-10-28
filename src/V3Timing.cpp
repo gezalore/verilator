@@ -575,6 +575,7 @@ class TimingControlVisitor final : public VNVisitor {
         m_delaySensesp
             = new AstSenTree{flp, new AstSenItem{flp, VEdgeType::ET_TRUE, awaitingCurrentTimep}};
         m_netlistp->topScopep()->addSenTreesp(m_delaySensesp);
+        m_netlistp->delaySenTreep(m_delaySensesp);
         return m_delaySensesp;
     }
     // Creates the global dynamic trigger scheduler variable
@@ -1114,15 +1115,23 @@ class TimingControlVisitor final : public VNVisitor {
         if (nodep->user1SetOnce()) return;
         UINFO(9, "control-visit " << nodep);
         FileLine* const flp = nodep->fileline();
-        AstNode* controlp = factorOutTimingControl(nodep);
         const bool inAssignDly = VN_IS(nodep, AssignDly);
+        // V3Delayed defers an NBA with a delay to the NBA region of the time slot the delay ends
+        // in, with the delay in ticks, as the delay scheduler wakes then (see VlNbaQueue::wake)
+        AstDelay* const delayp = VN_CAST(nodep->timingControlp(), Delay);
+        if (delayp && inAssignDly) {
+            delayp->lhsp(delayToIntegral(delayp, delayp->lhsp()->unlinkFrBack()));
+            getCreateDelaySenTree();
+            iterateAndNextNull(nodep->rhsp());
+            iterateAndNextNull(nodep->lhsp());
+            return;
+        }
+        AstNode* controlp = factorOutTimingControl(nodep);
         // Handle the intra assignment timing control
         if (!controlp) {
             iterateChildren(nodep);
             return;
         }
-        // The timing control, which is put in a fork for an NBA
-        AstNode* const timingp = controlp;
         // Insert new vars before the timing control if we're in a function; in a process we can't
         // do that, as after V3Begin only modules and functions declare variables. These
         // intra-assignment vars will later be passed to forked processes by value.
@@ -1157,10 +1166,11 @@ class TimingControlVisitor final : public VNVisitor {
             controlp->addHereThisAsNext(
                 new AstAssign{flp, new AstVarRef{flp, newvscp, VAccess::WRITE}, valuep});
         };
-        // NBAs with delays evaluate the indices selecting the target now (IEEE 1800-2023 10.4.2),
-        // in order, each as a whole, also the selects and function calls in it. So follow the
-        // selects of the target up from the variable, not into their indices. As an example, this
-        // transforms 'x[a[i]][f(j)] <= #1 y' into 't0 = a[i]; t1 = f(j); x[t0][t1] <= #1 y'.
+        // NBAs with an event control evaluate the indices selecting the target now (IEEE
+        // 1800-2023 10.4.2), in order, each as a whole, also the selects and function calls in it.
+        // So follow the selects of the target up from the variable, not into their indices. As an
+        // example, this transforms 'x[a[i]][f(j)] <= @(e) y' into
+        // 't0 = a[i]; t1 = f(j); x[t0][t1] <= @(e) y'.
         // V3Const has split NBAs to concatenations, also streamed, into NBAs to each part.
         if (inAssignDly) {
             for (AstNode* exprp = nodep->lhsp()->baseFromp(true); exprp != nodep;
@@ -1179,15 +1189,6 @@ class TimingControlVisitor final : public VNVisitor {
         }
         // Replace the RHS with an intermediate value var
         replaceWithIntermediate(nodep->rhsp(), m_intraValueNames.get(nodep));
-        if (!inAssignDly) return;
-        // The process executing the NBA evaluates its delay (IEEE 1800-2023 4.9.4), not the forked
-        // process, if it has side effects, e.g. calling a function that checks its process. A pure
-        // one is evaluated as the forked process starts, at once.
-        if (AstDelay* const delayp = VN_CAST(timingp, Delay)) {
-            if (!delayp->lhsp()->isPure()) {
-                replaceWithIntermediate(delayp->lhsp(), m_intraValueNames.get(nodep));
-            }
-        }
     }
     void visit(AstAssignW* nodep) override {
         FileLine* const flp = nodep->fileline();
