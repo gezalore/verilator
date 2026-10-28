@@ -704,7 +704,9 @@ timing control into a ``co_await``.
 
 Assignments with intra-assignment timing controls are simplified into
 assignments after those timing controls, with the LHS and RHS values
-evaluated before them and stored in temporary variables.
+evaluated before them and stored in temporary variables. A nonblocking
+assignment with a delay is left to ``V3Delayed``, which defers its update
+by the delay.
 
 ``wait`` statements are transformed into while loops that check the
 condition and then await changes in variables used in the condition. If the

@@ -132,6 +132,9 @@
 //      __Vnba.commit();
 //    This resumes the coroutines in the order they were deferred. V3Order
 //    orders it after the clocked logic deferring in the same pass.
+// An NBA with a delay awaits the commit in the time slot the delay ends in.
+// The postponed region makes the delay scheduler wake then, as nothing else
+// might.
 //
 // TODO: use the generic scheme without --timing too, as discussed in #5092
 //
@@ -183,7 +186,8 @@ class DelayedVisitor final : public VNVisitor {
         bool m_whole = false;  // Used on LHS of NBA directly via VarRef
         bool m_partial = false;  // Used on LHS of NBA under a Sel
         bool m_inLoop = false;  // Used on LHS of NBA in a loop
-        bool m_inSuspOrFork = false;  // Used on LHS of NBA in suspendable process or fork
+        // Used on LHS of NBA in suspendable process or fork, or of one with a delay
+        bool m_inSuspOrFork = false;
         Scheme m_scheme = Scheme::Undecided;  // Conversion scheme to use for this variable
 
     private:
@@ -321,6 +325,7 @@ class DelayedVisitor final : public VNVisitor {
     AstNbaCommit* m_nbaCommitp = nullptr;  // Commit of the updates deferred to the NBA region
     AstSenTree* m_nbaCommitSenTreep = nullptr;  // Sensitivities of m_nbaCommitp
     size_t m_nDeferred = 0;  // Number of updates deferred to the NBA region, for unique names
+    bool m_nbaWakeCreated = false;  // Created the wake for updates deferred with a delay
     V3UniqueNames m_localNames{"__Vnba"};  // Names of Capture::Local variables
     std::vector<CallSite> m_callSites;  // All calls
     // Functions called from combinational logic, also through other functions
@@ -1137,11 +1142,34 @@ class DelayedVisitor final : public VNVisitor {
         }
         if (m_cfuncp) m_deferringFuncps.insert(m_cfuncp);
     }
-    // Return a fork running 'stmtsp' when the deferred updates are committed
-    AstFork* createDeferred(FileLine* flp, AstNode* stmtsp) {
+    // Make the delay scheduler wake when updates deferred with a delay are due, as nothing might
+    // await it then, by registering the wake at the end of each time slot (see VlNbaQueue::wake)
+    void createNbaWake() {
+        if (m_nbaWakeCreated) return;
+        m_nbaWakeCreated = true;
+        AstNetlist* const netlistp = v3Global.rootp();
+        FileLine* const flp = netlistp->topScopep()->fileline();
+        // The delay scheduler, created by V3Timing for the delay
+        const AstNodeExpr* const awaitingp = netlistp->delaySenTreep()->sensesp()->sensp();
+        AstVarScope* const delaySchedp
+            = VN_AS(VN_AS(awaitingp, CMethodHard)->fromp(), VarRef)->varScopep();
+        AstCMethodHard* const wakep = new AstCMethodHard{
+            flp, new AstVarRef{flp, getNbaCommit()->queuep()->varScopep(), VAccess::READ},
+            VCMethod::NBA_WAKE, new AstVarRef{flp, delaySchedp, VAccess::READWRITE}};
+        wakep->dtypeSetVoid();
+        AstSenTree* const senTreep = new AstSenTree{flp, new AstSenItem{flp, AstSenItem::Combo{}}};
+        AstActive* const activep = new AstActive{flp, "nba-wake", senTreep};
+        activep->senTreeStorep(senTreep);
+        activep->addStmtsp(new AstAlwaysPostponed{flp, wakep->makeStmt()});
+        netlistp->topScopep()->scopep()->addBlocksp(activep);
+    }
+    // Return a fork running 'stmtsp' when the deferred updates are committed, after 'delayp' if
+    // given
+    AstFork* createDeferred(FileLine* flp, AstNode* stmtsp, AstNodeExpr* delayp = nullptr) {
         AstVarScope* const queueVscp = getNbaCommit()->queuep()->varScopep();
-        AstCMethodHard* const deferp = new AstCMethodHard{
-            flp, new AstVarRef{flp, queueVscp, VAccess::READWRITE}, VCMethod::NBA_DEFER};
+        AstCMethodHard* const deferp
+            = new AstCMethodHard{flp, new AstVarRef{flp, queueVscp, VAccess::READWRITE},
+                                 delayp ? VCMethod::NBA_DEFER_AFTER : VCMethod::NBA_DEFER, delayp};
         deferp->dtypeSetVoid();
         // V3SchedTiming makes the branch a coroutine. As V3Fork has already run, it starts at
         // once. It is not a subprocess either (IEEE 1800-2023 9.6.1, 9.6.3), as it has no
@@ -1183,8 +1211,18 @@ class DelayedVisitor final : public VNVisitor {
         AstNodeExpr* const capturedLhsp
             = captureLhs(scopep, nodep, nodep->lhsp()->unlinkFrBack(), baseName, capture);
 
+        // Capture the delay too, in ticks, evaluated by the process executing the NBA
+        // (IEEE 1800-2023 4.9.4)
+        AstNodeExpr* delayp = nullptr;
+        if (AstDelay* const controlp = VN_AS(nodep->timingControlp(), Delay)) {
+            delayp = captureVal(scopep, nodep, controlp->lhsp()->unlinkFrBack(),
+                                "Delay" + baseName, capture);
+            createNbaWake();
+        }
+
         // Replace the NBA with a fork updating the target on commit
-        nodep->replaceWith(createDeferred(flp, new AstAssign{flp, capturedLhsp, capturedRhsp}));
+        nodep->replaceWith(
+            createDeferred(flp, new AstAssign{flp, capturedLhsp, capturedRhsp}, delayp));
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
     }
 
@@ -1637,7 +1675,8 @@ class DelayedVisitor final : public VNVisitor {
         vscpInfo.m_whole |= VN_IS(nodep->lhsp(), VarRef);
         vscpInfo.m_partial |= VN_IS(nodep->lhsp(), Sel);
         vscpInfo.m_inLoop |= m_inLoop;
-        vscpInfo.m_inSuspOrFork |= m_inSuspendableOrFork;
+        // An NBA with a delay is committed in the NBA region of another time slot
+        vscpInfo.m_inSuspOrFork |= m_inSuspendableOrFork || nodep->timingControlp();
         // Sensitivity might be non-clocked, in a suspendable process, or be of the callers of a
         // function, which are handled elsewhere
         if (m_activep && m_activep->sentreep()->hasClocked()) {

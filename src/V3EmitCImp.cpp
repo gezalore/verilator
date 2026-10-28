@@ -115,8 +115,8 @@ class EmitCImp final : public EmitCFunc {
         if (varp->isSc()) {
             // SystemC ports need their name
             args = ", \"" + V3OutFormatter::quoteNameControls(varp->nameProtect()) + "\"";
-        } else if (basicp && basicp->isDelayScheduler()) {
-            // Delay scheduler needs the context pointer
+        } else if (basicp && (basicp->isDelayScheduler() || basicp->isNbaQueue())) {
+            // Delay scheduler and NBA queue need the context pointer
             args = ", *vlSelf->vlSymsp->_vm_contextp__";
         }
         stmts.add("VL_INPLACE_CONSTRUCT(" + name + args + ");");

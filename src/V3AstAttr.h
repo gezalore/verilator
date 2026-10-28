@@ -1063,7 +1063,9 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(NBA_BECAME_NON_EMPTY,               "becameNonEmpty",         false,  CLEAN,  "") \
     macro(NBA_COMMIT,                         "commit",                 false,  CLEAN,  "w") \
     macro(NBA_DEFER,                          "defer",                  false,  CLEAN,  "") \
+    macro(NBA_DEFER_AFTER,                    "deferAfter",             false,  CLEAN,  "r") \
     macro(NBA_ENQUEUE,                        "enqueue",                false,  CLEAN,  "r+") \
+    macro(NBA_WAKE,                           "wake",                   false,  CLEAN,  "m") \
     macro(RANDOMIZER_BASIC_STD_RANDOMIZATION, "basicStdRandomization",  false,  CLEAN,  "mr") \
     macro(RANDOMIZER_CLEARCONSTRAINTS,        "clearConstraints",       false,  CLEAN,  "") \
     macro(RANDOMIZER_CLEARALL,                "clearAll",               false,  CLEAN,  "") \

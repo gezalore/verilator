@@ -280,6 +280,17 @@ void VlDynamicTriggerScheduler::dump() const {
 //======================================================================
 // VlNbaQueue:: Methods
 
+void VlNbaQueue::deferDelayed() {
+    const auto endIt = m_delayed.upper_bound(m_context.time());
+    VlCoroutineVec due;
+    for (auto it = m_delayed.begin(); it != endIt; ++it) due.push_back(std::move(it->second));
+    m_delayed.erase(m_delayed.begin(), endIt);
+    if (m_deferred.empty()) m_becameNonEmpty = true;
+    // These were deferred before those deferred in this time slot, so are committed first
+    m_deferred.insert(m_deferred.begin(), std::make_move_iterator(due.begin()),
+                      std::make_move_iterator(due.end()));
+}
+
 void VlNbaQueue::commit() {
     std::swap(m_deferred, m_committing);
     for (VlCoroutineHandle& coro : m_committing) coro.resume();
