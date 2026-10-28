@@ -1,0 +1,5 @@
+%Error-UNSUPPORTED: t/t_nba_func_comb_unsup.v:17:19: Unsupported: Combinational logic calling a function with a nonblocking assignment
+   17 |   always_comb obj.set(a);
+      |                   ^~~
+                    ... For error description see https://verilator.org/warn/UNSUPPORTED?v=latest
+%Error: Exiting due to

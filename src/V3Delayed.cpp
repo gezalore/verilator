@@ -110,8 +110,8 @@
 //      __Vdly_CommitQueue__LHS.commit(LHS);
 //
 // "Generic" scheme. Used with --timing for all variables updated by NBAs
-// in suspendable processes, forks or initial blocks. Each update is deferred
-// to the NBA region by a coroutine of its own. E.g.:
+// in suspendable processes, forks, initial blocks or functions. Each update
+// is deferred to the NBA region by a coroutine of its own. E.g.:
 //   LHS[idxa] <= RHS
 // is converted to:
 //  - In the original logic, replace the AstAssignDelay with:
@@ -137,10 +137,12 @@
 #include "V3Delayed.h"
 
 #include "V3AstUserAllocator.h"
+#include "V3ClassGraph.h"
 #include "V3Const.h"
 #include "V3LinkLValue.h"
 #include "V3SharedTmps.h"
 #include "V3Stats.h"
+#include "V3UniqueNames.h"
 
 #include <deque>
 #include <map>
@@ -268,12 +270,21 @@ class DelayedVisitor final : public VNVisitor {
     struct NBA final {
         AstAssignDly* nodep = nullptr;  // The NBA this record refers to
         AstVarScope* vscp = nullptr;  // The target variable the NBA is updating
+        bool inFunc = false;  // The NBA is in a non-inlined function
+    };
+
+    // A call, to find those that may defer an NBA
+    struct CallSite final {
+        AstNodeCCall* callp;  // The call
+        const AstCFunc* callerp;  // The function the call is in, if any
+        const AstActive* activep;  // The active of the process the call is in, if any
     };
 
     // Where 'captureVal' keeps a value
     enum class Capture : uint8_t {
         Shared,  // In a temporary variable of the scope, shared via m_dlyTmps
-        ForkByValue  // In a temporary variable of the scope, which forks get by value
+        ForkByValue,  // In a temporary variable of the scope, which forks get by value
+        Local  // In a local of the function, which forks get by value (V3SchedTiming)
     };
 
     // NODE STATE
@@ -301,6 +312,9 @@ class DelayedVisitor final : public VNVisitor {
     AstNbaCommit* m_nbaCommitp = nullptr;  // Commit of the updates deferred to the NBA region
     AstSenTree* m_nbaCommitSenTreep = nullptr;  // Sensitivities of m_nbaCommitp
     size_t m_nDeferred = 0;  // Number of updates deferred to the NBA region, for unique names
+    V3UniqueNames m_localNames{"__Vnba"};  // Names of Capture::Local variables
+    std::vector<CallSite> m_callSites;  // All calls
+    std::unordered_set<const AstCFunc*> m_deferringFuncps;  // Functions that may defer an NBA
 
     // STATE - for current visit position (use VL_RESTORER)
     AstActive* m_activep = nullptr;  // Current activate
@@ -308,8 +322,8 @@ class DelayedVisitor final : public VNVisitor {
     AstNodeProcedure* m_procp = nullptr;  // Current process
     AstScope* m_scopep = nullptr;  // Current scope
     bool m_inLoop = false;  // True in for loops
-    // True in suspendable processes, forks and initial blocks, whose NBAs can execute outside the
-    // 'nba' region
+    // True in suspendable processes, forks, initial blocks and functions, whose NBAs can execute
+    // outside the 'nba' region
     bool m_inSuspendableOrFork = false;
     bool m_ignoreBlkAndNBlk = false;  // Suppress delayed assignment BLKANDNBLK
     bool m_inNonCombLogic = false;  // We are in non-combinational logic
@@ -533,8 +547,18 @@ class DelayedVisitor final : public VNVisitor {
         FileLine* const flp = exprp->fileline();
         if (VN_IS(exprp, Const)) return exprp;
         // TODO: there are some const variables that could be simply referenced here
-        AstVarScope* const tmpVscp = m_dlyTmps.make(flp, scopep, exprp->dtypep(), name);
-        if (capture == Capture::ForkByValue) tmpVscp->forkByValue(true);
+        AstVarScope* tmpVscp;
+        if (capture == Capture::Local) {
+            AstVar* const varp
+                = new AstVar{flp, VVarType::BLOCKTEMP, m_localNames.get(name), exprp->dtypep()};
+            varp->funcLocal(true);
+            insertp->addHereThisAsNext(varp);
+            tmpVscp = new AstVarScope{flp, scopep, varp};
+            scopep->addVarsp(tmpVscp);
+        } else {
+            tmpVscp = m_dlyTmps.make(flp, scopep, exprp->dtypep(), name);
+            if (capture == Capture::ForkByValue) tmpVscp->forkByValue(true);
+        }
         insertp->addHereThisAsNext(
             new AstAssign{flp, new AstVarRef{flp, tmpVscp, VAccess::WRITE}, exprp});
         return new AstVarRef{flp, tmpVscp, VAccess::READ};
@@ -1029,6 +1053,7 @@ class DelayedVisitor final : public VNVisitor {
             = new AstBasicDType{flp, VBasicDTypeKwd::NBA_QUEUE, VSigning::UNSIGNED};
         v3Global.rootp()->typeTablep()->addTypesp(dtypep);
         AstVarScope* const queueVscp = topScopep->createTemp("__Vnba", dtypep);
+        v3Global.rootp()->nbaQueuep(queueVscp);
         // Deferring an update must not put the logic in the 'act' region, as it would for feeding
         // the trigger of the commit below. V3OrderGraphBuilder still orders the commit after it.
         queueVscp->varp()->setIgnoreSchedWrite();
@@ -1060,12 +1085,22 @@ class DelayedVisitor final : public VNVisitor {
         m_nbaCommitSenTreep->addSensesp(senTreep->sensesp()->cloneTree(true));
         V3Const::constifyExpensiveEdit(m_nbaCommitSenTreep);
     }
+    // Prepare deferring the update made by 'nodep', and return how to capture its operands. In a
+    // function, they are locals of a C++ block, so jumps cannot skip their declarations.
+    Capture prepareDeferred(AstNodeStmt* nodep, bool inFunc) {
+        if (!inFunc) return Capture::ForkByValue;
+        AstCLocalScope* const blockp = new AstCLocalScope{nodep->fileline(), nullptr};
+        nodep->replaceWith(blockp);
+        blockp->addStmtsp(nodep);
+        return Capture::Local;
+    }
     // An update deferred on its own, not by the scheme of its variable, is committed with the
-    // NBAs of the clocked process it's in
+    // NBAs of the clocked process, or of the callers of the function, it's in
     void noteDeferredHere() {
-        if (m_activep->sentreep()->hasClocked()) {
+        if (m_activep && m_activep->sentreep()->hasClocked()) {
             addNbaCommitSensitivity(m_activep->sentreep());
         }
+        if (m_cfuncp) m_deferringFuncps.insert(m_cfuncp);
     }
     // Return a fork running 'stmtsp' when the deferred updates are committed
     AstFork* createDeferred(FileLine* flp, AstNode* stmtsp) {
@@ -1091,29 +1126,68 @@ class DelayedVisitor final : public VNVisitor {
             addNbaCommitSensitivity(senTreep);
         }
     }
-    void convertSchemeGeneric(AstAssignDly* nodep, AstVarScope* vscp, VarScopeInfo& vscpInfo) {
+    void convertSchemeGeneric(AstAssignDly* nodep, AstVarScope* vscp, VarScopeInfo& vscpInfo,
+                              bool inFunc) {
         UASSERT_OBJ(vscpInfo.m_scheme == Scheme::Generic, vscp, "Inconsistent NBA scheme");
-        deferNba(nodep, vscp->varp());
+        deferNba(nodep, vscp->varp(), inFunc);
     }
-    // Defer the NBA 'nodep' updating 'varp'
-    void deferNba(AstAssignDly* nodep, const AstVar* varp) {
+    // Defer the NBA 'nodep' updating 'varp', in a function if 'inFunc'
+    void deferNba(AstAssignDly* nodep, const AstVar* varp, bool inFunc) {
         FileLine* const flp = nodep->fileline();
         AstScope* const scopep = VN_AS(nodep->user2p(), Scope);
+        const Capture capture = prepareDeferred(nodep, inFunc);
 
         // Base name suffix for signals constructed below
         const std::string baseName = "__" + varp->shortName();
 
         // Unlink and capture the RHS value, for the fork to get by value
-        AstNodeExpr* const capturedRhsp = captureVal(scopep, nodep, nodep->rhsp()->unlinkFrBack(),
-                                                     "Val" + baseName, Capture::ForkByValue);
+        AstNodeExpr* const capturedRhsp
+            = captureVal(scopep, nodep, nodep->rhsp()->unlinkFrBack(), "Val" + baseName, capture);
 
         // Unlink and capture the LHS reference, for the fork to get by value
-        AstNodeExpr* const capturedLhsp = captureLhs(scopep, nodep, nodep->lhsp()->unlinkFrBack(),
-                                                     baseName, Capture::ForkByValue);
+        AstNodeExpr* const capturedLhsp
+            = captureLhs(scopep, nodep, nodep->lhsp()->unlinkFrBack(), baseName, capture);
 
         // Replace the NBA with a fork updating the target on commit
         nodep->replaceWith(createDeferred(flp, new AstAssign{flp, capturedLhsp, capturedRhsp}));
         VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+
+    // Mark the calls that may defer an NBA, also through other functions, and also commit the
+    // NBAs deferred with the other NBAs of clocked processes making these calls
+    void markDeferringCalls() {
+        if (m_deferringFuncps.empty()) return;
+        // The calls of each function, including virtual calls that may call it
+        const std::unique_ptr<V3ClassGraph> classGraphp = V3ClassGraph::build(v3Global.rootp());
+        std::unordered_map<const AstCFunc*, std::vector<const CallSite*>> callSitesOf;
+        for (const CallSite& site : m_callSites) {
+            const auto& calleeps = classGraphp->getCallPossibleCFuncs(site.callp);
+            if (calleeps.empty()) callSitesOf[site.callp->funcp()].push_back(&site);
+            for (const AstCFunc* const calleep : calleeps) callSitesOf[calleep].push_back(&site);
+        }
+        // Mark the calls of the functions deferring an NBA, then of their callers, and so on
+        std::vector<const AstCFunc*> worklist{m_deferringFuncps.begin(), m_deferringFuncps.end()};
+        while (!worklist.empty()) {
+            const AstCFunc* const funcp = worklist.back();
+            worklist.pop_back();
+            for (const CallSite* const sitep : callSitesOf[funcp]) {
+                sitep->callp->mayDefer(true);
+                if (sitep->callerp && m_deferringFuncps.insert(sitep->callerp).second) {
+                    worklist.push_back(sitep->callerp);
+                }
+            }
+        }
+        // Calls in processes
+        for (const CallSite& site : m_callSites) {
+            if (!site.callp->mayDefer() || !site.activep) continue;
+            const AstSenTree* const senTreep = site.activep->sentreep();
+            if (senTreep->hasCombo() || senTreep->hasHybrid()) {
+                site.callp->v3warn(E_UNSUPPORTED, "Unsupported: Combinational logic calling a "
+                                                  "function with a nonblocking assignment");
+            } else if (senTreep->hasClocked()) {
+                addNbaCommitSensitivity(senTreep);
+            }
+        }
     }
 
     // Record where a variable is assigned
@@ -1140,6 +1214,7 @@ class DelayedVisitor final : public VNVisitor {
     // VISITORS
     void visit(AstNetlist* nodep) override {
         iterateChildren(nodep);
+        markDeferringCalls();
         // Decide which scheme to use for each variable and do the 'prepare' step
         for (AstVarScope* const vscp : m_vscps) {
             VarScopeInfo& vscpInfo = m_vscpInfo(vscp);
@@ -1231,7 +1306,7 @@ class DelayedVisitor final : public VNVisitor {
                 convertSchemeValueQueue(nbap, vscp, vscpInfo, /* partial: */ true);
                 break;
             case Scheme::Generic: {
-                convertSchemeGeneric(nbap, vscp, vscpInfo);
+                convertSchemeGeneric(nbap, vscp, vscpInfo, nba.inFunc);
                 break;
             }
             }
@@ -1312,10 +1387,16 @@ class DelayedVisitor final : public VNVisitor {
         FileLine* const flp = nodep->fileline();
 
         const AstVarRef* const vrefp = VN_CAST(nodep->operandp(), VarRef);
-        // With --timing, fire on commit like the NBAs in this code (Scheme::Generic)
-        const bool deferred = nodep->isDelayed() && m_deferNbas && m_inSuspendableOrFork;
+        // With --timing, fire on commit like the NBAs in this code (Scheme::Generic). So also an
+        // event selected by a handle or an index, which are evaluated now.
+        const bool deferred
+            = nodep->isDelayed() && m_deferNbas && (m_inSuspendableOrFork || !vrefp);
 
-        AstNodeExpr* const eventp = nodep->operandp()->unlinkFrBack();
+        AstNodeExpr* eventp = nodep->operandp()->unlinkFrBack();
+        if (deferred) {
+            eventp = captureLhs(m_scopep, nodep, eventp, "__event",
+                                prepareDeferred(nodep, m_cfuncp != nullptr));
+        }
 
         // Enqueue for clearing 'triggered' state on next eval
         AstCStmt* const cstmtp = new AstCStmt{flp};
@@ -1325,12 +1406,16 @@ class DelayedVisitor final : public VNVisitor {
 
         AstNode* newp = cstmtp;
         if (deferred) {
-            // The commit fires the event, as far as scheduling is concerned
-            addNbaCommitTarget(vrefp->varScopep());
+            // The commit fires the event, as far as scheduling is concerned, if a variable
+            AstNodeExpr* basep = eventp;
+            while (AstNodeSel* const selp = VN_CAST(basep, NodeSel)) basep = selp->fromp();
+            if (AstVarRef* const refp = VN_CAST(basep, VarRef)) {
+                addNbaCommitTarget(refp->varScopep());
+            }
             noteDeferredHere();
             newp = createDeferred(flp, cstmtp);
         } else if (nodep->isDelayed() && (m_cfuncp || !vrefp)) {
-            // V3Timing converts these with --timing
+            // These are deferred with --timing
             nodep->v3warn(E_NOTIMING, "Nonblocking event trigger "
                                           << (m_cfuncp ? "in a non-inlined function/task"
                                                        : "of a class or interface member or "
@@ -1386,16 +1471,13 @@ class DelayedVisitor final : public VNVisitor {
         // Prevent double processing due to AstExprStmt being moved before this node
         if (nodep->user1SetOnce()) return;
 
-        if (m_cfuncp) {
-            if (!v3Global.rootp()->nbaEventp()) {
-                nodep->v3warn(
-                    E_NOTIMING,
-                    "Delayed assignment in a non-inlined function/task requires --timing");
-            }
+        if (m_cfuncp && !m_deferNbas) {
+            nodep->v3warn(E_NOTIMING,
+                          "Delayed assignment in a non-inlined function/task requires --timing");
             return;
         }
-        UASSERT_OBJ(m_procp, nodep, "Delayed assignment not under process");
-        UASSERT_OBJ(m_activep, nodep, "<= not under sensitivity block");
+        UASSERT_OBJ(m_cfuncp || m_procp, nodep, "Delayed assignment not under process");
+        UASSERT_OBJ(m_cfuncp || m_activep, nodep, "<= not under sensitivity block");
         UASSERT_OBJ(m_scopep, nodep, "<= not under scope");
         UASSERT_OBJ(m_inSuspendableOrFork || m_activep->hasClocked(), nodep,
                     "<= assignment in non-clocked block, should have been converted in V3Active");
@@ -1437,18 +1519,21 @@ class DelayedVisitor final : public VNVisitor {
         AstVarScope* const vscp = m_currNbaLhsRefp->varScopep();
         // Record it on first encounter
         VarScopeInfo& vscpInfo = m_vscpInfo(vscp);
-        if (!vscpInfo.m_firstNbaRefp) {
+        if (!vscpInfo.m_firstNbaRefp) m_vscps.emplace_back(vscp);
+        // The first NBA in a process, for MULTIDRIVEN. Those in functions are not checked, as a
+        // function has no clocking of its own.
+        if (!vscpInfo.m_fistActivep) {
             vscpInfo.m_firstNbaRefp = m_currNbaLhsRefp;
             vscpInfo.m_fistActivep = m_activep;
-            m_vscps.emplace_back(vscp);
         }
         // Note usage context
         vscpInfo.m_whole |= VN_IS(nodep->lhsp(), VarRef);
         vscpInfo.m_partial |= VN_IS(nodep->lhsp(), Sel);
         vscpInfo.m_inLoop |= m_inLoop;
         vscpInfo.m_inSuspOrFork |= m_inSuspendableOrFork;
-        // Sensitivity might be non-clocked, in a suspendable process, which are handled elsewhere
-        if (m_activep->sentreep()->hasClocked()) {
+        // Sensitivity might be non-clocked, in a suspendable process, or be of the callers of a
+        // function, which are handled elsewhere
+        if (m_activep && m_activep->sentreep()->hasClocked()) {
             if (vscpInfo.m_fistActivep != m_activep) {
                 AstVar* const varp = vscp->varp();
                 if (!varp->user1SetOnce()
@@ -1473,6 +1558,8 @@ class DelayedVisitor final : public VNVisitor {
         NBA& nba = m_nbas.back();
         nba.nodep = nodep;
         nba.vscp = vscp;
+        nba.inFunc = m_cfuncp != nullptr;
+        if (m_cfuncp) m_deferringFuncps.insert(m_cfuncp);
 
         // Record write reference
         recordWriteRef(m_currNbaLhsRefp, true);
@@ -1494,7 +1581,14 @@ class DelayedVisitor final : public VNVisitor {
     }
     void visit(AstCFunc* nodep) override {
         VL_RESTORER(m_cfuncp);
+        VL_RESTORER(m_inSuspendableOrFork);
         m_cfuncp = nodep;
+        // A function can be called from anywhere, so its NBAs are deferred
+        m_inSuspendableOrFork = true;
+        iterateChildren(nodep);
+    }
+    void visit(AstNodeCCall* nodep) override {
+        m_callSites.push_back({nodep, m_cfuncp, m_activep});
         iterateChildren(nodep);
     }
 
