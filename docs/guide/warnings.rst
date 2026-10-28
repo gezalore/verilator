@@ -264,7 +264,9 @@ List Of Warnings
    results might differ from other simulators). Review any BLKANDNBLK
    cases carefully after this version, and sign them off as
    described above, only if know for sure the updates are not to overlapping
-   parts of the signal.
+   parts of the signal. With :vlopt:`--timing`, it is not issued for
+   unpacked structures and unions, or dynamically sized variables, as their
+   non-blocking assignments only update what they assign.
 
    Generally, this is caused by a register driven by both combo logic and a
    flop:
@@ -308,17 +310,9 @@ List Of Warnings
           array[address] <= data;
 
    While this is supported in typical synthesizable code (including the
-   example above), some complicated cases are not supported. Namely:
-
-   1. If the above loop is inside a suspendable process or fork statement.
-
-   2. If the variable is also the target of a '<=' non-blocking assignment
-   in a suspendable process or fork statement (in addition to a synthesizable
-   loop).
-
-   3. If the element type of the array is a compound type.
-
-   4. In versions before 5.026, any delayed assignment to an array.
+   example above), it is not supported without :vlopt:`--timing` if the
+   element type of the array is a compound type, nor in versions before
+   5.026 for any delayed assignment to an array.
 
    It might slightly improve run-time performance if you change the
    non-blocking assignment inside the loop into a blocking assignment

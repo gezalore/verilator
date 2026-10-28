@@ -110,12 +110,13 @@
 //      __Vdly_CommitQueue__LHS.commit(LHS);
 //
 // "Generic" scheme. Used with --timing for all variables updated by NBAs
-// in suspendable processes, forks, initial blocks or functions, and for
-// interface members that might also be updated through a virtual interface.
-// Each update is deferred to the NBA region by a coroutine of its own. So is
-// an update of a member reached through a handle, or of a non-static class
-// property, as which variable in a scope it updates, if any, is not known
-// statically. E.g.:
+// in suspendable processes, forks, initial blocks or functions, for
+// interface members that might also be updated through a virtual interface,
+// and for unpacked arrays of compound elements, unpacked structs and unions,
+// and dynamically sized variables. Each update is deferred to the NBA region
+// by a coroutine of its own. So is an update of a member reached through a
+// handle, or of a non-static class property, as which variable in a scope it
+// updates, if any, is not known statically. E.g.:
 //   LHS[idxa] <= RHS
 // is converted to:
 //  - In the original logic, replace the AstAssignDelay with:
@@ -496,23 +497,24 @@ class DelayedVisitor final : public VNVisitor {
         const AstNodeDType* const dtypep = vscp->dtypep()->skipRefp();
         // Unpacked arrays
         if (const AstUnpackArrayDType* const uaDTypep = VN_CAST(dtypep, UnpackArrayDType)) {
+            // Basic underlying type of elements, if any.
+            const AstBasicDType* const basicp = uaDTypep->basicp();
+            // Arrays with compound element types, e.g. unpacked structs, are only supported in
+            // loops by the generic scheme. With --timing, use it for them anywhere, rather than
+            // copying all of them in and out whenever triggered.
+            const bool compoundElements
+                = !basicp
+                  || !(basicp->isIntegralOrPacked() || basicp->isDouble() || basicp->isString());
+            if (m_deferNbas && compoundElements) return Scheme::Generic;
             // If whole array is target of NBA, use ShadowVar, but not in an initial block (only
             // without --timing here), which executes outside the 'nba' region, so its 'pre' logic
             // would overwrite the value it writes in the shadow variable
             if (vscpInfo.m_whole) {
                 return vscpInfo.m_inSuspOrFork ? Scheme::FlagUnique : Scheme::ShadowVar;
             }
-            // Basic underlying type of elements, if any.
-            const AstBasicDType* const basicp = uaDTypep->basicp();
             // In a loop, we must have a dynamic commit queue. (Also works in initial blocks)
             if (vscpInfo.m_inLoop) {
-                // Arrays with compound element types are currently not supported in loops
-                if (!basicp
-                    || !(basicp->isIntegralOrPacked()  //
-                         || basicp->isDouble()  //
-                         || basicp->isString())) {
-                    return Scheme::UnsupportedCompoundArrayInLoop;
-                }
+                if (compoundElements) return Scheme::UnsupportedCompoundArrayInLoop;
                 if (vscpInfo.m_partial) return Scheme::ValueQueuePartial;
                 return Scheme::ValueQueueWhole;
             }
@@ -521,15 +523,22 @@ class DelayedVisitor final : public VNVisitor {
             if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
             // Otherwise if an array of packed/basic elements, use the shared flag scheme
             if (basicp) return Scheme::FlagShared;
-            // Finally fall back on the shadow variable scheme, e.g. for
-            // arrays of unpacked structs. This will be slow.
-            // TODO: generic LHS scheme as discussed in #5092
+            // Finally fall back on the shadow variable scheme, which will be slow
             return Scheme::ShadowVar;
         }
 
         // Likewise, the 'pre' logic of the shadow variable scheme would undo the updates of an
         // initial block, so use the unique flag scheme
         if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
+
+        // With --timing, update an unpacked struct or union, or a dynamically sized variable, with
+        // the generic scheme, rather than copying all of it in and out whenever triggered. It only
+        // writes what the NBA updates, so blocking assignments to other parts are fine too.
+        if (m_deferNbas
+            && (dtypep->isDynamicallySized()
+                || (VN_IS(dtypep, NodeUOrStructDType) && dtypep->isCompound()))) {
+            return Scheme::Generic;
+        }
 
         const bool isIntegralOrPacked = dtypep->isIntegralOrPacked();
         // Check for mixed usage (this also warns if not OK)
