@@ -83,9 +83,9 @@
 //      LHS = (__Vdly__LHS & __Vdly_Mask__LHS) | (LHS & ~__Vdly_Mask__LHS);
 //      __Vdly_Mask__LHS = '0;
 //
-// "Unique flag" scheme. Used for all variables updated by NBAs
-// in suspendable processees or forks. E.g.:
-//   #1 LHS <= RHS;
+// "Unique flag" scheme. Used without --timing for all variables updated by
+// NBAs in initial blocks. E.g.:
+//   LHS <= RHS;
 // is converted to:
 //  - In the original logic, replace the AstAssignDelay with:
 //      __Vdly_SetUnique__LHS = 1;
@@ -109,7 +109,26 @@
 //  - Add new "Post-scheduled" logic:
 //      __Vdly_CommitQueue__LHS.commit(LHS);
 //
-// TODO: generic LHS scheme as discussed in #5092
+// "Generic" scheme. Used with --timing for all variables updated by NBAs
+// in suspendable processes, forks or initial blocks. Each update is deferred
+// to the NBA region by a coroutine of its own. E.g.:
+//   LHS[idxa] <= RHS
+// is converted to:
+//  - In the original logic, replace the AstAssignDelay with:
+//      __Vdly_Dim0__LHS = idxa;
+//      __Vdly_Val__LHS = RHS;
+//      fork begin
+//        co_await __Vnba.defer();
+//        LHS[__Vdly_Dim0__LHS] = __Vdly_Val__LHS;
+//      end join_none
+//    The fork gets the captured values by value, so each update has its own.
+//  - Add new "Post-scheduled" logic, shared by all such variables, triggered
+//    with the NBAs, and when something was deferred:
+//      __Vnba.commit();
+//    This resumes the coroutines in the order they were deferred. V3Order
+//    orders it after the clocked logic deferring in the same pass.
+//
+// TODO: use the generic scheme without --timing too, as discussed in #5092
 //
 //*************************************************************************
 
@@ -144,7 +163,8 @@ class DelayedVisitor final : public VNVisitor {
         FlagShared,
         FlagUnique,
         ValueQueueWhole,
-        ValueQueuePartial
+        ValueQueuePartial,
+        Generic
     };
 
     // All info associated with a variable that is the target of an NBA
@@ -190,8 +210,10 @@ class DelayedVisitor final : public VNVisitor {
     public:
         VarScopeInfo() = default;
         ~VarScopeInfo() {
-            // Might not be linked if there was an error
-            if (!m_senTreep->backp()) VL_DO_DANGLING(m_senTreep->deleteTree(), m_senTreep);
+            // Not linked if there was an error, or with Scheme::Generic, which copies it
+            if (m_senTreep && !m_senTreep->backp()) {
+                VL_DO_DANGLING(m_senTreep->deleteTree(), m_senTreep);
+            }
         }
         // Accessors for the above union fields
         auto& shadowVariableKit() {
@@ -234,11 +256,13 @@ class DelayedVisitor final : public VNVisitor {
     // Data structure to keep track of all writes to
     struct WriteReference final {
         AstVarRef* m_refp = nullptr;  // The reference
+        const AstCFunc* m_cfuncp = nullptr;  // The function the reference is in, if any
         bool m_isNBA = false;  // True if an NBA write
         bool m_inNonComb = false;  // True if reference is known to be in non-combinational logic
         WriteReference() = default;
-        WriteReference(AstVarRef* refp, bool isNBA, bool inNonComb)
+        WriteReference(AstVarRef* refp, const AstCFunc* cfuncp, bool isNBA, bool inNonComb)
             : m_refp{refp}
+            , m_cfuncp{cfuncp}
             , m_isNBA{isNBA}
             , m_inNonComb{inNonComb} {}
     };
@@ -249,11 +273,23 @@ class DelayedVisitor final : public VNVisitor {
         AstVarScope* vscp = nullptr;  // The target variable the NBA is updating
     };
 
+    // A call, to find the functions called from combinational logic
+    struct CallSite final {
+        AstNodeCCall* callp;  // The call
+        const AstCFunc* callerp;  // The function the call is in, if any
+        bool inComb;  // The call is in combinational logic, if not in a function
+    };
+
+    // Where 'captureVal' keeps a value
+    enum class Capture : uint8_t {
+        Shared,  // In a temporary variable of the scope, shared via m_dlyTmps
+        ForkByValue  // In a temporary variable of the scope, which forks get by value
+    };
+
     // NODE STATE
     //  AstVar::user1()         -> bool.  Set true if already issued MULTIDRIVEN warning
     //  AstVarRef::user1()      -> bool.  Set true if target of NBA
     //  AstAssignDly::user1()   -> bool.  Set true if already visited
-    //  AstCFunc::user1()       -> AstUser1Allocator.  See `m_cfuncsCache` below
     //  AstAssignDly::user2p()  -> AstVarScope*: Scope this AstAssignDelay is under
     //  AstVarScope::user1p()   -> VarScopeInfo via m_vscpInfo
     //  AstVarScope::user2p()   -> AstVarRef*: First write reference to the Variable
@@ -262,36 +298,22 @@ class DelayedVisitor final : public VNVisitor {
     const VNUser2InUse m_user2InUse;
     const VNUser3InUse m_user3InUse;
 
-    struct CFuncCache final {
-        VInsertionSet<AstSenTree*> m_timingDomains;  // What shall be added to m_timingDomains
-        std::set<AstCFunc*>
-            m_includes;  // CFuncs whose CFuncCache shall be included into this - this is used to
-                         // break cycles: A->B->A (instead of visiting A while it is still begin
-                         // visited B just marks that it includes A)
-        enum State : uint8_t {
-            UNINITIALIZED = 0,  // Not initialized members are empty
-            VISITING,  // Visiting - needed for breaking recursion
-            INITIALIZED,  // Members contains correct values
-        } m_state  // Current state of Cache
-        = UNINITIALIZED;
-    };
-
-    // Caches what should be added to m_timingDomains because of calls to the AstCFunc (with
-    // recursive check of other AstCFuncs called from inside)
-    AstUser1Allocator<AstCFunc, CFuncCache> m_cfuncsCache;
     AstUser1Allocator<AstVarScope, VarScopeInfo> m_vscpInfo;
     AstUser3Allocator<AstVarScope, std::vector<WriteReference>> m_writeRefs;
 
     // STATE - across all visitors
-    VInsertionSet<AstSenTree*> m_timingDomains;  // Timing resume domains
     V3SharedTmps m_dlyTmps{"__Vdly", VVarType::BLOCKTEMP};  // Temporary variables
     // Commit queue data types, by element type and partial flag. Shared by all instances,
     // as m_dlyTmps only shares variables with the same data type.
     std::map<std::pair<const AstNodeDType*, bool>, AstNBACommitQueueDType*> m_cqDTypeps;
-
-    const std::unique_ptr<V3ClassGraph>
-        m_classGraphp;  // class graph to get possibly called functions from a virtual call
-    std::vector<const AstCFunc*> m_callStack;  // Current callstack of AstCFuncs
+    // Defer NBAs where needed (Scheme::Generic), which needs --timing
+    const bool m_deferNbas = v3Global.opt.timing().isSetTrue();
+    AstNbaCommit* m_nbaCommitp = nullptr;  // Commit of the updates deferred to the NBA region
+    AstSenTree* m_nbaCommitSenTreep = nullptr;  // Sensitivities of m_nbaCommitp
+    size_t m_nDeferred = 0;  // Number of updates deferred to the NBA region, for unique names
+    std::vector<CallSite> m_callSites;  // All calls
+    // Functions called from combinational logic, also through other functions
+    std::unordered_set<const AstCFunc*> m_combFuncps;
 
     // STATE - for current visit position (use VL_RESTORER)
     AstActive* m_activep = nullptr;  // Current activate
@@ -299,7 +321,9 @@ class DelayedVisitor final : public VNVisitor {
     AstNodeProcedure* m_procp = nullptr;  // Current process
     AstScope* m_scopep = nullptr;  // Current scope
     bool m_inLoop = false;  // True in for loops
-    bool m_inSuspendableOrFork = false;  // True in suspendable processes and forks
+    // True in suspendable processes, forks and initial blocks, whose NBAs can execute outside the
+    // 'nba' region
+    bool m_inSuspendableOrFork = false;
     bool m_ignoreBlkAndNBlk = false;  // Suppress delayed assignment BLKANDNBLK
     bool m_inNonCombLogic = false;  // We are in non-combinational logic
     bool m_needsInitialTrigger = false;  // Whether a NodeProcedure needs a initial trigger
@@ -319,9 +343,9 @@ class DelayedVisitor final : public VNVisitor {
     VDouble0 m_nSchemeFlagUnique;  // Number of variables using Scheme::FlagUnique
     VDouble0 m_nSchemeValueQueuesWhole;  //  Number of variables using Scheme::ValueQueueWhole
     VDouble0 m_nSchemeValueQueuesPartial;  //  Number of variables using Scheme::ValueQueuePartial
+    VDouble0 m_nSchemeGeneric;  // Number of variables using Scheme::Generic
     VDouble0 m_nSharedSetFlags;  // "Set" flags actually shared by Scheme::FlagShared variables
     VDouble0 m_nInitialNBA;  // Number of procedural blocks with initial NBA
-    VDouble0 m_nonInlinedCAwaitsWithSenTree;  // Count uses of not inlined co_awaits
 
     // METHODS
 
@@ -358,10 +382,13 @@ class DelayedVisitor final : public VNVisitor {
                     msb = selp->msbConst();
                 }
             }
+            // A function is combinational logic if called from such
+            const bool inNonComb = writeRef.m_cfuncp ? !m_combFuncps.count(writeRef.m_cfuncp)
+                                                     : writeRef.m_inNonComb;
             if (writeRef.m_isNBA) {
-                nbaRefs.emplace_back(writeRef.m_refp, writeRef.m_inNonComb, lsb, msb);
+                nbaRefs.emplace_back(writeRef.m_refp, inNonComb, lsb, msb);
             } else {
-                blkRefs.emplace_back(writeRef.m_refp, writeRef.m_inNonComb, lsb, msb);
+                blkRefs.emplace_back(writeRef.m_refp, inNonComb, lsb, msb);
             }
         }
         // We only run this function on targets of NBAs, so there should be at least one...
@@ -443,18 +470,23 @@ class DelayedVisitor final : public VNVisitor {
     Scheme chooseScheme(const AstVarScope* vscp, const VarScopeInfo& vscpInfo) {
         UASSERT_OBJ(vscpInfo.m_scheme == Scheme::Undecided, vscp, "NBA scheme already decided");
 
+        // The 'pre' logic of most schemes would undo the updates of NBAs that can execute outside
+        // the 'nba' region (see m_inSuspendableOrFork). With --timing, defer them to the NBA
+        // region, and so the other NBAs to the same variable too, to keep them in order.
+        if (m_deferNbas && vscpInfo.m_inSuspOrFork) return Scheme::Generic;
+
         const AstNodeDType* const dtypep = vscp->dtypep()->skipRefp();
         // Unpacked arrays
         if (const AstUnpackArrayDType* const uaDTypep = VN_CAST(dtypep, UnpackArrayDType)) {
-            // If whole array is target of NBA, use ShadowVar, but not in a suspendable process or
-            // fork, which resume outside the 'nba' region, so its 'pre' logic would overwrite the
-            // value they write in the shadow variable
+            // If whole array is target of NBA, use ShadowVar, but not in an initial block (only
+            // without --timing here), which executes outside the 'nba' region, so its 'pre' logic
+            // would overwrite the value it writes in the shadow variable
             if (vscpInfo.m_whole) {
                 return vscpInfo.m_inSuspOrFork ? Scheme::FlagUnique : Scheme::ShadowVar;
             }
             // Basic underlying type of elements, if any.
             const AstBasicDType* const basicp = uaDTypep->basicp();
-            // If used in a loop, we must have a dynamic commit queue. (Also works in suspendables)
+            // In a loop, we must have a dynamic commit queue. (Also works in initial blocks)
             if (vscpInfo.m_inLoop) {
                 // Arrays with compound element types are currently not supported in loops
                 if (!basicp
@@ -466,8 +498,8 @@ class DelayedVisitor final : public VNVisitor {
                 if (vscpInfo.m_partial) return Scheme::ValueQueuePartial;
                 return Scheme::ValueQueueWhole;
             }
-            // A suspendable process or fork can resume outside the 'nba' region, so the 'pre'
-            // logic of the other schemes would undo its updates. The unique flag scheme has none.
+            // An initial block executes outside the 'nba' region, so the 'pre' logic of the other
+            // schemes would undo its updates. The unique flag scheme has none.
             if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
             // Otherwise if an array of packed/basic elements, use the shared flag scheme
             if (basicp) return Scheme::FlagShared;
@@ -477,8 +509,8 @@ class DelayedVisitor final : public VNVisitor {
             return Scheme::ShadowVar;
         }
 
-        // Likewise, the 'pre' logic of the shadow variable scheme would undo the updates of a
-        // suspendable process or fork, so use the unique flag scheme
+        // Likewise, the 'pre' logic of the shadow variable scheme would undo the updates of an
+        // initial block, so use the unique flag scheme
         if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
 
         const bool isIntegralOrPacked = dtypep->isIntegralOrPacked();
@@ -509,14 +541,16 @@ class DelayedVisitor final : public VNVisitor {
     //   'scopep', with the given 'name', assign the expression to it, and return a read reference
     //   to the new AstVarScope.
     // - If given a constant, just return that constant.
-    // New statements are inserted before 'insertp'
+    // New statements are inserted before 'insertp'. 'capture' says where the value is kept.
     AstNodeExpr* captureVal(AstScope* const scopep, AstNodeStmt* const insertp,
-                            AstNodeExpr* const exprp, const std::string& name) {
+                            AstNodeExpr* const exprp, const std::string& name,
+                            Capture capture = Capture::Shared) {
         UASSERT_OBJ(!exprp->backp(), exprp, "Should have been unlinked");
         FileLine* const flp = exprp->fileline();
         if (VN_IS(exprp, Const)) return exprp;
         // TODO: there are some const variables that could be simply referenced here
         AstVarScope* const tmpVscp = m_dlyTmps.make(flp, scopep, exprp->dtypep(), name);
+        if (capture == Capture::ForkByValue) tmpVscp->forkByValue(true);
         insertp->addHereThisAsNext(
             new AstAssign{flp, new AstVarRef{flp, tmpVscp, VAccess::WRITE}, exprp});
         return new AstVarRef{flp, tmpVscp, VAccess::READ};
@@ -526,14 +560,16 @@ class DelayedVisitor final : public VNVisitor {
     // expression will reference the same location as the input expression, at this point in the
     // program.
     AstNodeExpr* captureLhs(AstScope* const scopep, AstNodeStmt* const insertp,
-                            AstNodeExpr* const lhsp, const std::string& baseName) {
+                            AstNodeExpr* const lhsp, const std::string& baseName,
+                            Capture capture = Capture::Shared) {
         UASSERT_OBJ(!lhsp->backp(), lhsp, "Should have been unlinked");
         // Running node pointer
         AstNodeExpr* nodep = lhsp;
         // Capture AstSel indices - there should be only one
         if (AstSel* const selp = VN_CAST(nodep, Sel)) {
             const std::string tmpName{"Lsb" + baseName};
-            selp->lsbp(captureVal(scopep, insertp, selp->lsbp()->unlinkFrBack(), tmpName));
+            selp->lsbp(
+                captureVal(scopep, insertp, selp->lsbp()->unlinkFrBack(), tmpName, capture));
             // Continue with target
             nodep = selp->fromp();
         }
@@ -545,15 +581,22 @@ class DelayedVisitor final : public VNVisitor {
         while (true) {
             if (AstNodeSel* const selp = VN_CAST(nodep, NodeSel)) {
                 const std::string tmpName{"Dim" + std::to_string(nArraySels++) + baseName};
-                selp->bitp(captureVal(scopep, insertp, selp->bitp()->unlinkFrBack(), tmpName));
+                selp->bitp(
+                    captureVal(scopep, insertp, selp->bitp()->unlinkFrBack(), tmpName, capture));
                 nodep = selp->fromp();
+            } else if (AstGetcRefN* const selp = VN_CAST(nodep, GetcRefN)) {
+                // A character of a string
+                const std::string tmpName{"Dim" + std::to_string(nArraySels++) + baseName};
+                selp->rhsp(
+                    captureVal(scopep, insertp, selp->rhsp()->unlinkFrBack(), tmpName, capture));
+                nodep = selp->lhsp();
             } else if (const AstStructSel* const selp = VN_CAST(nodep, StructSel)) {
                 nodep = selp->fromp();
             } else if (AstMemberSel* const selp = VN_CAST(nodep, MemberSel)) {
                 AstNodeExpr* const handlep = selp->fromp()->unlinkFrBack();
                 V3LinkLValue::linkLValueSet(handlep, VAccess::READ);
-                AstVarRef* const refp
-                    = VN_AS(captureVal(scopep, insertp, handlep, "Handle" + baseName), VarRef);
+                AstVarRef* const refp = VN_AS(
+                    captureVal(scopep, insertp, handlep, "Handle" + baseName, capture), VarRef);
                 refp->varp()->setIgnorePostWrite();
                 // Like the handle it replaces, mark it written, as is the member it selects
                 refp->access(selp->access());
@@ -567,17 +610,6 @@ class DelayedVisitor final : public VNVisitor {
         UASSERT_OBJ(nodep->isPure(), lhsp, "Malformed LHS in NBA");
         // Now have been converted to use the captured values
         return lhsp;
-    }
-
-    void addCFuncCachedValues(const AstCFunc* const cfuncp,
-                              std::unordered_set<const AstCFunc*>& visited) {
-        if (!visited.insert(cfuncp).second) return;
-        CFuncCache& value = m_cfuncsCache(cfuncp);
-        m_timingDomains.insert(value.m_timingDomains.begin(), value.m_timingDomains.end());
-        m_nonInlinedCAwaitsWithSenTree += value.m_timingDomains.size();
-        for (const AstCFunc* const includedp : value.m_includes) {
-            addCFuncCachedValues(includedp, visited);
-        }
     }
 
     // Create a temporary variable in the given 'scopep', with the given 'name', and with 'dtypep'
@@ -1007,6 +1039,128 @@ class DelayedVisitor final : public VNVisitor {
         VL_DO_DANGLING(pushDeletep(nodep->unlinkFrBack()), nodep);
     }
 
+    // Scheme::Generic
+    // Return the commit of the updates deferred to the NBA region, creating it on first use
+    AstNbaCommit* getNbaCommit() {
+        if (m_nbaCommitp) return m_nbaCommitp;
+        v3Global.setUsesTiming();
+        AstTopScope* const topScopep = v3Global.rootp()->topScopep();
+        FileLine* const flp = topScopep->fileline();
+        // Create the queue of deferred updates
+        AstBasicDType* const dtypep
+            = new AstBasicDType{flp, VBasicDTypeKwd::NBA_QUEUE, VSigning::UNSIGNED};
+        v3Global.rootp()->typeTablep()->addTypesp(dtypep);
+        AstVarScope* const queueVscp = topScopep->createTemp("__Vnba", dtypep);
+        // Deferring an update must not put the logic in the 'act' region, as it would for feeding
+        // the trigger of the commit below. V3OrderGraphBuilder still orders the commit after it.
+        queueVscp->varp()->setIgnoreSchedWrite();
+        // Create the AstActive for the commit, triggered when something was deferred, and with
+        // the NBAs (see addNbaCommitSensitivity)
+        AstCMethodHard* const nonEmptyp = new AstCMethodHard{
+            flp, new AstVarRef{flp, queueVscp, VAccess::READ}, VCMethod::NBA_BECAME_NON_EMPTY};
+        nonEmptyp->dtypeSetBit();
+        m_nbaCommitSenTreep
+            = new AstSenTree{flp, new AstSenItem{flp, VEdgeType::ET_TRUE, nonEmptyp}};
+        AstActive* const activep = new AstActive{flp, "nba-deferred", m_nbaCommitSenTreep};
+        activep->senTreeStorep(m_nbaCommitSenTreep);
+        topScopep->scopep()->addBlocksp(activep);
+        // Add 'Post' scheduled process for the commit
+        AstAlwaysPost* const postp = new AstAlwaysPost{flp};
+        activep->addStmtsp(postp);
+        m_nbaCommitp = new AstNbaCommit{flp, new AstVarRef{flp, queueVscp, VAccess::READWRITE}};
+        postp->addStmtsp(m_nbaCommitp);
+        return m_nbaCommitp;
+    }
+    // The commit updates 'vscp', as far as scheduling is concerned
+    void addNbaCommitTarget(AstVarScope* vscp) {
+        getNbaCommit()->addTargetsp(new AstVarRef{vscp->fileline(), vscp, VAccess::WRITE});
+    }
+    // To commit the updates with the other NBAs, the commit also runs on 'senTreep', the
+    // sensitivities of clocked logic deferring them
+    void addNbaCommitSensitivity(const AstSenTree* senTreep) {
+        getNbaCommit();  // Creates m_nbaCommitSenTreep
+        m_nbaCommitSenTreep->addSensesp(senTreep->sensesp()->cloneTree(true));
+        V3Const::constifyExpensiveEdit(m_nbaCommitSenTreep);
+    }
+    // Return a fork running 'stmtsp' when the deferred updates are committed
+    AstFork* createDeferred(FileLine* flp, AstNode* stmtsp) {
+        AstVarScope* const queueVscp = getNbaCommit()->queuep()->varScopep();
+        AstCMethodHard* const deferp = new AstCMethodHard{
+            flp, new AstVarRef{flp, queueVscp, VAccess::READWRITE}, VCMethod::NBA_DEFER};
+        deferp->dtypeSetVoid();
+        // V3SchedTiming makes the branch a coroutine. As V3Fork has already run, it starts at
+        // once. It is not a subprocess either (IEEE 1800-2023 9.6.1, 9.6.3), as it has no
+        // VlProcess.
+        AstBegin* const beginp
+            = new AstBegin{flp, "__VnbaDeferred_" + std::to_string(m_nDeferred++),
+                           new AstCAwait{flp, deferp}, false};
+        beginp->addStmtsp(stmtsp);
+        AstFork* const forkp = new AstFork{flp, VJoinType::JOIN_NONE};
+        forkp->addForksp(beginp);
+        return forkp;
+    }
+    void prepareSchemeGeneric(AstVarScope* vscp, VarScopeInfo& vscpInfo) {
+        UASSERT_OBJ(vscpInfo.m_scheme == Scheme::Generic, vscp, "Inconsistent NBA scheme");
+        addNbaCommitTarget(vscp);
+        if (const AstSenTree* const senTreep = vscpInfo.senTreep()) {
+            addNbaCommitSensitivity(senTreep);
+        }
+    }
+    void convertSchemeGeneric(AstAssignDly* nodep, AstVarScope* vscp, VarScopeInfo& vscpInfo) {
+        UASSERT_OBJ(vscpInfo.m_scheme == Scheme::Generic, vscp, "Inconsistent NBA scheme");
+        deferNba(nodep, vscp->varp());
+    }
+    // Defer the NBA 'nodep' updating 'varp'
+    void deferNba(AstAssignDly* nodep, const AstVar* varp) {
+        FileLine* const flp = nodep->fileline();
+        AstScope* const scopep = VN_AS(nodep->user2p(), Scope);
+
+        // Base name suffix for signals constructed below
+        const std::string baseName = "__" + varp->shortName();
+
+        // Unlink and capture the RHS value, for the fork to get by value
+        AstNodeExpr* const capturedRhsp = captureVal(scopep, nodep, nodep->rhsp()->unlinkFrBack(),
+                                                     "Val" + baseName, Capture::ForkByValue);
+
+        // Unlink and capture the LHS reference, for the fork to get by value
+        AstNodeExpr* const capturedLhsp = captureLhs(scopep, nodep, nodep->lhsp()->unlinkFrBack(),
+                                                     baseName, Capture::ForkByValue);
+
+        // Replace the NBA with a fork updating the target on commit
+        nodep->replaceWith(createDeferred(flp, new AstAssign{flp, capturedLhsp, capturedRhsp}));
+        VL_DO_DANGLING(pushDeletep(nodep), nodep);
+    }
+
+    // Analyse the calls, also through other functions: find the functions called from
+    // combinational logic
+    void analyseCalls() {
+        if (m_callSites.empty()) return;
+        const std::unique_ptr<V3ClassGraph> classGraphp = V3ClassGraph::build(v3Global.rootp());
+        // The functions each function calls, including those a virtual call may call
+        std::unordered_map<const AstCFunc*, std::vector<const AstCFunc*>> calleesOf;
+        std::vector<const AstCFunc*> worklist;
+        for (const CallSite& site : m_callSites) {
+            const auto addCallee = [&](const AstCFunc* calleep) {
+                if (site.callerp) {
+                    calleesOf[site.callerp].push_back(calleep);
+                } else if (site.inComb && m_combFuncps.insert(calleep).second) {
+                    worklist.push_back(calleep);
+                }
+            };
+            const auto& calleeps = classGraphp->getCallPossibleCFuncs(site.callp);
+            if (calleeps.empty()) addCallee(site.callp->funcp());
+            for (const AstCFunc* const calleep : calleeps) addCallee(calleep);
+        }
+        // The functions called from combinational logic, then those they call, and so on
+        while (!worklist.empty()) {
+            const AstCFunc* const funcp = worklist.back();
+            worklist.pop_back();
+            for (const AstCFunc* const calleep : calleesOf[funcp]) {
+                if (m_combFuncps.insert(calleep).second) worklist.push_back(calleep);
+            }
+        }
+    }
+
     // Record where a variable is assigned
     void recordWriteRef(AstVarRef* nodep, bool nonBlocking) {
         // Ignore references in certain contexts
@@ -1019,7 +1173,8 @@ class DelayedVisitor final : public VNVisitor {
         //       arrays that use the ShadowVar scheme don't work...
         if (VN_IS(nodep->varScopep()->dtypep()->skipRefp(), UnpackArrayDType)) return;
 
-        m_writeRefs(nodep->varScopep()).emplace_back(nodep, nonBlocking, m_inNonCombLogic);
+        m_writeRefs(nodep->varScopep())
+            .emplace_back(nodep, m_cfuncp, nonBlocking, m_inNonCombLogic);
     }
 
     template <typename Procedure_T>
@@ -1028,46 +1183,10 @@ class DelayedVisitor final : public VNVisitor {
         return procedurep && procedurep->sentreep();
     }
 
-    // Visit AstCFunc from a AstNodeCCall - this is made into a separate quasi-visitor because
-    // AstCFunc that is not called from the code (e.g.: DPI exports) does not need to be visited
-    // this way. Also, not visiting such AstCFuncs allows to avoid caching results for them which
-    // this function does - which could lead to excessive memory usage
-    void visitCalledCFunc(AstCFunc* const nodep) {
-        CFuncCache& value = m_cfuncsCache(nodep);
-        switch (value.m_state) {
-        case CFuncCache::UNINITIALIZED: {
-            // Save current state
-            VL_RESTORER_CLEAR(m_timingDomains);
-
-            // Visit
-            value.m_state = CFuncCache::VISITING;
-            m_callStack.push_back(nodep);
-            {
-                VL_RESTORER(m_cfuncp);
-                m_cfuncp = nodep;
-                iterateChildren(nodep);
-            }
-            m_callStack.pop_back();
-            value.m_state = CFuncCache::INITIALIZED;
-
-            // Save a cache
-            std::swap(m_timingDomains, value.m_timingDomains);
-        } break;
-        case CFuncCache::VISITING: {
-            for (size_t i = m_callStack.size() - 1; m_callStack.at(i) != nodep; --i) {
-                m_cfuncsCache(m_callStack[i]).m_includes.insert(nodep);
-            }
-            return;  // Break recursion
-        }
-        case CFuncCache::INITIALIZED: break;
-        }
-        std::unordered_set<const AstCFunc*> visited;
-        addCFuncCachedValues(nodep, visited);
-    }
-
     // VISITORS
     void visit(AstNetlist* nodep) override {
         iterateChildren(nodep);
+        analyseCalls();
         // Decide which scheme to use for each variable and do the 'prepare' step
         for (AstVarScope* const vscp : m_vscps) {
             VarScopeInfo& vscpInfo = m_vscpInfo(vscp);
@@ -1109,6 +1228,11 @@ class DelayedVisitor final : public VNVisitor {
             case Scheme::ValueQueuePartial: {
                 ++m_nSchemeValueQueuesPartial;
                 prepareSchemeValueQueue</* Partial: */ true>(vscp, vscpInfo);
+                break;
+            }
+            case Scheme::Generic: {
+                ++m_nSchemeGeneric;
+                prepareSchemeGeneric(vscp, vscpInfo);
                 break;
             }
             }
@@ -1153,6 +1277,10 @@ class DelayedVisitor final : public VNVisitor {
             case Scheme::ValueQueuePartial:
                 convertSchemeValueQueue(nbap, vscp, vscpInfo, /* partial: */ true);
                 break;
+            case Scheme::Generic: {
+                convertSchemeGeneric(nbap, vscp, vscpInfo);
+                break;
+            }
             }
         }
     }
@@ -1203,26 +1331,12 @@ class DelayedVisitor final : public VNVisitor {
                                             || isProcedureWithSentreep<AstAlwaysObserved>(nodep)
                                             || isProcedureWithSentreep<AstAlwaysReactive>(nodep))
                                        && !containsClocled(m_activep->sentreep()->sensesp());
-        if (m_timingDomains.empty() && !addInitialTrigger) return;
+        if (!addInitialTrigger) return;
 
-        // There were some timing domains involved in the process. Add all of them as sensitivities
-        // of all NBA targets in this process. Note this is a bit of a sledgehammer, we should only
-        // need those that directly precede the NBA in control flow, but that is hard to compute,
-        // so we will hammer away.
-
-        // First gather all senItems
-        AstSenItem* senItemp = nullptr;
-        if (addInitialTrigger) {
-            senItemp = new AstSenItem{nodep->fileline(), AstSenItem::InitialNBA{}};
-            ++m_nInitialNBA;
-        }
-
-        for (const AstSenTree* const domainp : m_timingDomains) {
-            if (domainp->sensesp())
-                senItemp = AstNode::addNext(senItemp, domainp->sensesp()->cloneTree(true));
-        }
-        m_timingDomains.clear();
-        // Add them to all nba targets we gathered in this process
+        // Commit the NBAs in this process on the initial NBA trigger
+        AstSenItem* const senItemp = new AstSenItem{nodep->fileline(), AstSenItem::InitialNBA{}};
+        ++m_nInitialNBA;
+        // Add it to all nba targets we gathered in this process
         for (size_t i = firstNBAAddedIndex; i < m_nbas.size(); ++i) {
             m_vscpInfo(m_nbas[i].vscp).addSensitivity(senItemp);
         }
@@ -1240,13 +1354,13 @@ class DelayedVisitor final : public VNVisitor {
         m_inNonCombLogic = true;
         iterateChildren(nodep);
     }
-    void visit(AstCAwait* nodep) override {
-        if (nodep->sentreep()) m_timingDomains.insert(nodep->sentreep());
-        iterateChildren(nodep);
-    }
     void visit(AstFireEvent* nodep) override {
         UASSERT_OBJ(v3Global.hasEvents(), nodep, "Inconsistent");
         FileLine* const flp = nodep->fileline();
+
+        const AstVarRef* const vrefp = VN_CAST(nodep->operandp(), VarRef);
+        // With --timing, fire on commit like the NBAs in this code (Scheme::Generic)
+        const bool deferred = nodep->isDelayed() && m_deferNbas && m_inSuspendableOrFork;
 
         AstNodeExpr* const eventp = nodep->operandp()->unlinkFrBack();
 
@@ -1257,8 +1371,11 @@ class DelayedVisitor final : public VNVisitor {
         cstmtp->add(");");
 
         AstNode* newp = cstmtp;
-        const AstVarRef* const vrefp = VN_CAST(eventp, VarRef);
-        if (nodep->isDelayed() && (m_cfuncp || !vrefp)) {
+        if (deferred) {
+            // The commit fires the event, as far as scheduling is concerned
+            addNbaCommitTarget(vrefp->varScopep());
+            newp = createDeferred(flp, cstmtp);
+        } else if (nodep->isDelayed() && (m_cfuncp || !vrefp)) {
             // V3Timing converts these with --timing
             nodep->v3warn(E_NOTIMING, "Nonblocking event trigger "
                                           << (m_cfuncp ? "in a non-inlined function/task"
@@ -1282,13 +1399,13 @@ class DelayedVisitor final : public VNVisitor {
             AstSenTree* senTreep = m_activep->sentreep();
             AstActive* activep = nullptr;
             if (m_inSuspendableOrFork && (senTreep->hasInitial() || senTreep->hasClocked())) {
-                // Suspendable code can trigger whenever it resumes, so fire when its NBAs are
-                // committed (see visit(AstNodeProcedure*)), clearing the flag like
+                // Fire when the NBAs of an initial block are committed, on the initial NBA
+                // trigger (see visit(AstNodeProcedure*)), clearing the flag like
                 // Scheme::FlagUnique
                 senTreep = new AstSenTree{
                     flp, senTreep->hasClocked() ? senTreep->sensesp()->cloneTree(true) : nullptr};
                 m_nbaEventSenTreeps.push_back(senTreep);
-                m_needsInitialTrigger |= m_timingDomains.empty();
+                m_needsInitialTrigger = true;
                 dlyvscp->varp()->setIgnorePostWrite();
                 ifp->addThensp(new AstAssign{flp, dlyRef(VAccess::WRITE),
                                              new AstConst{flp, AstConst::BitFalse{}}});
@@ -1329,7 +1446,8 @@ class DelayedVisitor final : public VNVisitor {
         UASSERT_OBJ(m_inSuspendableOrFork || m_activep->hasClocked(), nodep,
                     "<= assignment in non-clocked block, should have been converted in V3Active");
 
-        m_needsInitialTrigger |= m_timingDomains.empty();
+        // Without --timing, the NBAs of an initial block are committed on the initial NBA trigger
+        if (!m_deferNbas) m_needsInitialTrigger = true;
 
         // Record scope of this NBA
         nodep->user2p(m_scopep);
@@ -1420,24 +1538,13 @@ class DelayedVisitor final : public VNVisitor {
         m_inLoop = true;
         iterateChildren(nodep);
     }
-    void visit(AstNodeCCall* const nodep) override {
-        iterateChildren(nodep);
-        // We need to visit bodies of non-inlined functions
-        const auto& cfuncps = m_classGraphp->getCallPossibleCFuncs(nodep);
-        if (cfuncps.empty()) {
-            visitCalledCFunc(nodep->funcp());
-        } else {
-            for (AstCFunc* const cfuncp : cfuncps) visitCalledCFunc(cfuncp);
-        }
-    }
-    void visit(AstCFunc* const nodep) override {
-        const auto& value = m_cfuncsCache(nodep);
-        // Check whether it was already visited by visitCalledCFunc()
-        if (value.m_state != CFuncCache::UNINITIALIZED) return;
+    void visit(AstCFunc* nodep) override {
         VL_RESTORER(m_cfuncp);
-        // Its timing domains are those of the processes calling it, see visitCalledCFunc()
-        VL_RESTORER_CLEAR(m_timingDomains);
         m_cfuncp = nodep;
+        iterateChildren(nodep);
+    }
+    void visit(AstNodeCCall* nodep) override {
+        m_callSites.push_back({nodep, m_cfuncp, !m_inNonCombLogic && !m_ignoreBlkAndNBlk});
         iterateChildren(nodep);
     }
 
@@ -1450,10 +1557,7 @@ class DelayedVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit DelayedVisitor(AstNetlist* nodep)
-        : m_classGraphp{V3ClassGraph::build(nodep)} {
-        iterate(nodep);
-    }
+    explicit DelayedVisitor(AstNetlist* nodep) { iterate(nodep); }
     ~DelayedVisitor() override {
         V3Stats::addStat("NBA, variables using ShadowVar scheme", m_nSchemeShadowVar);
         V3Stats::addStat("NBA, variables using ShadowVarMasked scheme", m_nSchemeShadowVarMasked);
@@ -1462,9 +1566,9 @@ public:
         V3Stats::addStat("NBA, variables using ValueQueueWhole scheme", m_nSchemeValueQueuesWhole);
         V3Stats::addStat("NBA, variables using ValueQueuePartial scheme",
                          m_nSchemeValueQueuesPartial);
+        V3Stats::addStat("NBA, variables using Generic scheme", m_nSchemeGeneric);
         V3Stats::addStat("Optimizations, NBA flags shared", m_nSharedSetFlags);
         V3Stats::addStat("Procedures needing initial NBA trigger", m_nInitialNBA);
-        V3Stats::addStat("Non-inlined co_awaits with SenTree", m_nonInlinedCAwaitsWithSenTree);
     }
 };
 

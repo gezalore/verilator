@@ -2681,6 +2681,8 @@ AstNodeDType::CTypeRecursed AstNodeDType::cTypeRecurse(bool compound, bool packe
             info.m_type = "::VlTriggerScheduler";
         } else if (bdtypep->isDynamicTriggerScheduler()) {
             info.m_type = "::VlDynamicTriggerScheduler";
+        } else if (bdtypep->isNbaQueue()) {
+            info.m_type = "::VlNbaQueue";
         } else if (bdtypep->isForkSync()) {
             info.m_type = "::VlForkSync";
         } else if (bdtypep->isProcessRef()) {

@@ -1361,7 +1361,7 @@ class EmitVBaseVisitorConst VL_NOT_FINAL : public VNVisitorConst {
         UASSERT_OBJ(methodp, nodep, "AstCAwait expression must be an AstCMethodHard");
         puts("");  // this is for proper alignment
         puts("#");
-        iterateConst(methodp->pinsp());
+        iterateConstNull(methodp->pinsp());
     }
     void visit(AstParseRef* nodep) override { puts(nodep->prettyName()); }
     void visit(AstVarScope*) override {}

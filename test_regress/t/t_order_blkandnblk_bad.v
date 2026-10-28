@@ -32,6 +32,21 @@ module t (  /*AUTOARG*/
 
   always @(posedge clk) unpacked.b <= unpacked.a;
 
-  assign o = array[idx] + unpacked.a;
+  // Also a blocking assignment in a function called from combinational logic, also through
+  // another function
+  logic [3:0] viaFunc;
+  class Cls;
+    static function void set(logic [3:0] v);
+      viaFunc = v;
+    endfunction
+    static function void setViaOther(logic [3:0] v);
+      set(v);
+    endfunction
+  endclass
+  always @* Cls::setViaOther(i);
+
+  always @(posedge clk) viaFunc <= viaFunc;
+
+  assign o = array[idx] + unpacked.a + viaFunc;
 
 endmodule

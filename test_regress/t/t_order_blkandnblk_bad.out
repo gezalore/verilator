@@ -8,7 +8,8 @@
       |               ^~~~~~~~
                       ... For warning description see https://verilator.org/warn/MULTIDRIVEN?v=latest
                       ... Use "/* verilator lint_off MULTIDRIVEN */" and lint_on around source to disable this message.
-%Error-BLKANDNBLK: t/t_order_blkandnblk_bad.v:20:20: Unsupported: Blocking and non-blocking assignments to potentially overlapping bits of same packed variable: 't.array'
+%Error-BLKANDNBLK: t/t_order_blkandnblk_bad.v:20:20: Unsupported: Blocking and non-blocking assignments to potentially overlapping bits of same packed variable: 'array'
+                                                   : ... note: In instance 't'
    20 |   logic [1:0][3:0] array;
       |                    ^~~~~
                    t/t_order_blkandnblk_bad.v:22:24: ... Location of blocking assignment (bits [3:0])
@@ -18,7 +19,8 @@
    24 |   always @(posedge clk) array[0] <= array[0];
       |                         ^~~~~
                    ... For error description see https://verilator.org/warn/BLKANDNBLK?v=latest
-%Error-BLKANDNBLK: t/t_order_blkandnblk_bad.v:29:5: Unsupported: Blocking and non-blocking assignments to same non-packed variable: 't.unpacked'
+%Error-BLKANDNBLK: t/t_order_blkandnblk_bad.v:29:5: Unsupported: Blocking and non-blocking assignments to same non-packed variable: 'unpacked'
+                                                  : ... note: In instance 't'
    29 |   } unpacked;
       |     ^~~~~~~~
                    t/t_order_blkandnblk_bad.v:31:15: ... Location of blocking assignment
@@ -27,4 +29,14 @@
                    t/t_order_blkandnblk_bad.v:33:25: ... Location of nonblocking assignment
    33 |   always @(posedge clk) unpacked.b <= unpacked.a;
       |                         ^~~~~~~~
+%Error-BLKANDNBLK: t/t_order_blkandnblk_bad.v:37:15: Unsupported: Blocking and non-blocking assignments to potentially overlapping bits of same packed variable: 'viaFunc'
+                                                   : ... note: In instance 't'
+   37 |   logic [3:0] viaFunc;
+      |               ^~~~~~~
+                   t/t_order_blkandnblk_bad.v:40:7: ... Location of blocking assignment (bits [3:0])
+   40 |       viaFunc = v;
+      |       ^~~~~~~
+                   t/t_order_blkandnblk_bad.v:48:25: ... Location of nonblocking assignment (bits [3:0])
+   48 |   always @(posedge clk) viaFunc <= viaFunc;
+      |                         ^~~~~~~
 %Error: Exiting due to

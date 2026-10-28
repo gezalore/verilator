@@ -979,6 +979,20 @@ public:
     }
     bool off() const { return m_off; }
 };
+class AstNbaCommit final : public AstNodeStmt {
+    // Commit the nonblocking assignments deferred to the NBA region by coroutines, see V3Delayed.
+    // Only the queue is used in the generated code; the variables the deferred assignments update
+    // are written here only for scheduling.
+    // @astgen op1 := queuep : AstVarRef  // The VlNbaQueue
+    // @astgen op2 := targetsp : List[AstVarRef]  // The variables updated
+public:
+    AstNbaCommit(FileLine* fl, AstVarRef* queuep)
+        : ASTGEN_SUPER_NbaCommit(fl) {
+        this->queuep(queuep);
+    }
+    ASTGEN_MEMBERS_AstNbaCommit;
+    bool isPure() override { return false; }
+};
 class AstPExprClause final : public AstNodeStmt {
     const bool m_pass;  // Will be replaced by passing assertion clause, false for
                         // assertion failure clause

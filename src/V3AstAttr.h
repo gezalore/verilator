@@ -518,6 +518,7 @@ public:
         DELAY_SCHEDULER,
         TRIGGER_SCHEDULER,
         DYNAMIC_TRIGGER_SCHEDULER,
+        NBA_QUEUE,
         FORK_SYNC,
         PROCESS_REFERENCE,
         RANDOM_GENERATOR,
@@ -557,6 +558,7 @@ public:
                                                       "VlDelayScheduler",
                                                       "VlTriggerScheduler",
                                                       "VlDynamicTriggerScheduler",
+                                                      "VlNbaQueue",
                                                       "VlFork",
                                                       "VlProcessRef",
                                                       "VlRandomizer",
@@ -601,6 +603,7 @@ public:
                                                       "%E-dly-sched",
                                                       "%E-trig-sched",
                                                       "%E-dyn-sched",
+                                                      "%E-nba-queue",
                                                       "%E-fork",
                                                       "%E-proc-ref",
                                                       "%E-rand-gen",
@@ -647,6 +650,7 @@ public:
         case DELAY_SCHEDULER: return 0;  // opaque
         case TRIGGER_SCHEDULER: return 0;  // opaque
         case DYNAMIC_TRIGGER_SCHEDULER: return 0;  // opaque
+        case NBA_QUEUE: return 0;  // opaque
         case FORK_SYNC: return 0;  // opaque
         case PROCESS_REFERENCE: return 0;  // opaque
         case RANDOM_GENERATOR: return 0;  // opaque
@@ -694,9 +698,10 @@ public:
     bool isOpaque() const VL_MT_SAFE {  // IE not a simple number we can bit optimize
         return (m_e == EVENT || m_e == STRING || m_e == SCOPEPTR || m_e == CHARPTR
                 || m_e == DELAY_SCHEDULER || m_e == TRIGGER_SCHEDULER
-                || m_e == DYNAMIC_TRIGGER_SCHEDULER || m_e == FORK_SYNC || m_e == PROCESS_REFERENCE
-                || m_e == RANDOM_GENERATOR || m_e == RANDOM_STDGENERATOR
-                || m_e == COVERGROUP_INSTHANDLE || m_e == DOUBLE || m_e == UNTYPED);
+                || m_e == DYNAMIC_TRIGGER_SCHEDULER || m_e == NBA_QUEUE || m_e == FORK_SYNC
+                || m_e == PROCESS_REFERENCE || m_e == RANDOM_GENERATOR
+                || m_e == RANDOM_STDGENERATOR || m_e == COVERGROUP_INSTHANDLE || m_e == DOUBLE
+                || m_e == UNTYPED);
     }
     bool isCHandle() const VL_MT_SAFE { return m_e == CHANDLE; }
     bool isDouble() const VL_MT_SAFE { return m_e == DOUBLE; }
@@ -780,6 +785,7 @@ public:
             /* DELAY_SCHEDULER:           */ "",  // Should not be traced
             /* TRIGGER_SCHEDULER:         */ "",  // Should not be traced
             /* DYNAMIC_TRIGGER_SCHEDULER: */ "",  // Should not be traced
+            /* NBA_QUEUE:                 */ "",  // Should not be traced
             /* FORK_SYNC:                 */ "",  // Should not be traced
             /* PROCESS_REFERENCE:         */ "",  // Should not be traced
             /* RANDOM_GENERATOR:          */ "",  // Should not be traced
@@ -1054,7 +1060,9 @@ static constexpr bool validateArgsDescriptor(const char* descrp) {
     macro(FORK_INIT,                          "init",                   false,  CLEAN,  "rr") \
     macro(FORK_JOIN,                          "join",                   false,  CLEAN,  "rrr") \
     macro(FORK_ON_KILL,                       "onKill",                 false,  CLEAN,  "r") \
+    macro(NBA_BECAME_NON_EMPTY,               "becameNonEmpty",         false,  CLEAN,  "") \
     macro(NBA_COMMIT,                         "commit",                 false,  CLEAN,  "w") \
+    macro(NBA_DEFER,                          "defer",                  false,  CLEAN,  "") \
     macro(NBA_ENQUEUE,                        "enqueue",                false,  CLEAN,  "r+") \
     macro(RANDOMIZER_BASIC_STD_RANDOMIZATION, "basicStdRandomization",  false,  CLEAN,  "mr") \
     macro(RANDOMIZER_CLEARCONSTRAINTS,        "clearConstraints",       false,  CLEAN,  "") \
