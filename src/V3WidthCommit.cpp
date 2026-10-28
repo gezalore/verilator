@@ -58,6 +58,7 @@ class WidthCommitVisitor final : public VNVisitor {
     AstNodeFTask* m_ftaskp = nullptr;  // Current function/task
     AstNodeModule* m_modp = nullptr;  // Current module
     const char* m_contNbap = nullptr;  // In continuous- or non-blocking assignment
+    bool m_inNba = false;  // In a non-blocking assignment
     bool m_contReads = false;  // Check read continuous automatic variables
     bool m_dynsizedelem = false;  // Writing dynamically-sized array element, not the array itself
     VMemberMap m_memberMap;  // Member names cached for fast lookup
@@ -165,11 +166,13 @@ private:
         if (!m_underSel && m_contNbap) {
             std::string varType;
             const AstNodeDType* const varDtp = varp->dtypep()->skipRefp();
+            // Unlike automatic variables, non-static class properties can be written by NBAs
+            // (IEEE 1800-2023 6.21)
+            const bool classProperty = varp->isClassMember() && !varp->lifetime().isStatic();
             if (varp->lifetime().isAutomatic() && !VN_IS(varDtp, IfaceRefDType)
-                && !(varp->isFuncLocal() && varp->isIO()))
+                && !(varp->isFuncLocal() && varp->isIO()) && !(m_inNba && classProperty))
                 varType = "Automatic lifetime";
-            else if (varp->isClassMember() && !varp->lifetime().isStatic()
-                     && !VN_IS(varDtp, IfaceRefDType))
+            else if (classProperty && !VN_IS(varDtp, IfaceRefDType) && !m_inNba)
                 varType = "Class non-static";
             else if (varDtp->isDynamicallySized() && m_dynsizedelem)
                 varType = "Dynamically-sized";
@@ -492,8 +495,10 @@ private:
         {
             VL_RESTORER(m_contNbap);
             VL_RESTORER(m_contReads);
+            VL_RESTORER(m_inNba);
             m_contNbap = "nonblocking";
             m_contReads = false;
+            m_inNba = true;
             iterateAndNextNull(nodep->lhsp());
         }
         editDType(nodep);

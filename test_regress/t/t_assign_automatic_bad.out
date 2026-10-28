@@ -19,10 +19,6 @@
                                        : ... note: In instance 't'
    52 |     bad_assoc[0] <= 2;   
       |     ^~~~~~~~~
-%Error: t/t_assign_automatic_bad.v:55:7: Automatic lifetime variable not allowed in nonblocking assignment (IEEE 1800-2023 6.21): 'm_bad2'
-                                       : ... note: In instance 't'
-   55 |     c.m_bad2 <= 2;   
-      |       ^~~~~~
 %Error: t/t_assign_automatic_bad.v:57:10: Dynamically-sized variable not allowed in nonblocking assignment (IEEE 1800-2023 6.21): 's_dyn'
                                         : ... note: In instance 't'
    57 |     Cls::s_dyn[0] <= 2;   
@@ -71,12 +67,8 @@
                                         : ... note: In instance 't'
    98 |     assign ok_r = bad_arr_aa[0][0];   
       |                             ^
-%Error: t/t_assign_automatic_bad.v:112:21: Automatic lifetime variable not allowed in nonblocking assignment (IEEE 1800-2023 6.21): 'm_bad2'
+%Error: t/t_assign_automatic_bad.v:111:18: Dynamically-sized variable not allowed in nonblocking assignment (IEEE 1800-2023 6.21): 'da'
                                          : ... note: In instance 't'
-  112 |     bad_arr_h[0][0].m_bad2 <= 2;   
-      |                     ^~~~~~
-%Error: t/t_assign_automatic_bad.v:113:18: Dynamically-sized variable not allowed in nonblocking assignment (IEEE 1800-2023 6.21): 'da'
-                                         : ... note: In instance 't'
-  113 |     bad_arr_s[1].da[0] <= 2;   
+  111 |     bad_arr_s[1].da[0] <= 2;   
       |                  ^~
 %Error: Exiting due to

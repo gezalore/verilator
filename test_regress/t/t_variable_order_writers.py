@@ -11,8 +11,9 @@ import vltest_bootstrap
 
 test.scenarios('vltmt')
 
-test.compile(verilator_flags2=['--stats', '--threads-max-mtasks 8', '-Wno-UNOPTTHREADS'],
-             threads=2)
+test.compile(
+    verilator_flags2=['--stats', '--timing', '--threads-max-mtasks 8', '-Wno-UNOPTTHREADS'],
+    threads=2)
 
 # State written by different MTasks starts on separate cache lines
 test.file_grep(test.stats, r'VariableOrder, MTask aligned group starts\s+([2-9]|\d\d+)')
