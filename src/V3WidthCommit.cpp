@@ -165,11 +165,14 @@ private:
         if (!m_underSel && m_contNbap) {
             std::string varType;
             const AstNodeDType* const varDtp = varp->dtypep()->skipRefp();
+            // Unlike automatic variables, non-static class properties can be written by NBAs
+            // (IEEE 1800-2023 6.21)
+            const bool inNba = !std::strcmp(m_contNbap, "nonblocking");
+            const bool classProperty = varp->isClassMember() && !varp->lifetime().isStatic();
             if (varp->lifetime().isAutomatic() && !VN_IS(varDtp, IfaceRefDType)
-                && !(varp->isFuncLocal() && varp->isIO()))
+                && !(varp->isFuncLocal() && varp->isIO()) && !(inNba && classProperty))
                 varType = "Automatic lifetime";
-            else if (varp->isClassMember() && !varp->lifetime().isStatic()
-                     && !VN_IS(varDtp, IfaceRefDType))
+            else if (classProperty && !VN_IS(varDtp, IfaceRefDType) && !inNba)
                 varType = "Class non-static";
             else if (varDtp->isDynamicallySized() && m_dynsizedelem)
                 varType = "Dynamically-sized";

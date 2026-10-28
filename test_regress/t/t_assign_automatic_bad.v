@@ -52,7 +52,7 @@ module t (
     bad_assoc[0] <= 2;  // Error: nonblocking associative array element assignment
     bad_assoc <= empty_assoc; // OK: nonblocking assignment to associative array itself, not to its element
     Cls::s_ok2 <= 2;  // OK: nonblocking class static
-    c.m_bad2 <= 2;  // <--- Error: nonblocking class automatic
+    c.m_bad2 <= 2;  // OK: nonblocking class non-static
     Cls::s_dyn <= 2;  // OK: nonblocking class static dynarray assignment, not to its element
     Cls::s_dyn[0] <= 2;  // Error: nonblocking class static dynarray element
     clist[
@@ -106,10 +106,8 @@ module t (
   always @(posedge clk) begin
     ok_arr[bad_s.da[0]!=0] <= bad_s.da[1];  // OK: nonblocking, reads dynarray elements in struct
     ok_arr[bad_arr_aa[0][0]!=0] <= 2;  // OK: nonblocking, indexed by associative array element
-    // Only the member is an error, as Verilator rejects NBAs to non-static class properties: the
-    // pending update would have to keep the object alive (#7541). The dynarray element is only
-    // read, to get the handle.
-    bad_arr_h[0][0].m_bad2 <= 2;  // Error: nonblocking class automatic
+    // The dynarray element is only read, to get the handle
+    bad_arr_h[0][0].m_bad2 <= 2;  // OK: nonblocking class non-static
     bad_arr_s[1].da[0] <= 2;  // Error: nonblocking dynarray element in struct in array
   end
 

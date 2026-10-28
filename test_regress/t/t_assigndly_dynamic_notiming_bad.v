@@ -11,12 +11,14 @@ class Cls;
     // Use qux to prevent V3Dead optimizations
     $display("qux = %d\n", qux);
   endtask
+  int m;
 endclass
 
 module t;
   initial begin
     Cls c;
     c.bar();
+    c.m <= 1;
     $write("*-* All Finished *-*\n");
     $finish;
   end

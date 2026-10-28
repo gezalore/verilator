@@ -110,8 +110,12 @@
 //      __Vdly_CommitQueue__LHS.commit(LHS);
 //
 // "Generic" scheme. Used with --timing for all variables updated by NBAs
-// in suspendable processes, forks, initial blocks or functions. Each update
-// is deferred to the NBA region by a coroutine of its own. E.g.:
+// in suspendable processes, forks, initial blocks or functions, and for
+// interface members that might also be updated through a virtual interface.
+// Each update is deferred to the NBA region by a coroutine of its own. So is
+// an update of a member reached through a handle, or of a non-static class
+// property, as which variable in a scope it updates, if any, is not known
+// statically. E.g.:
 //   LHS[idxa] <= RHS
 // is converted to:
 //  - In the original logic, replace the AstAssignDelay with:
@@ -321,6 +325,9 @@ class DelayedVisitor final : public VNVisitor {
     // Functions called from combinational logic, also through other functions
     std::unordered_set<const AstCFunc*> m_combFuncps;
     std::unordered_set<const AstCFunc*> m_deferringFuncps;  // Functions that may defer an NBA
+    // Members updated by NBAs through handles or in interface functions, and non-static class
+    // properties updated by NBAs
+    std::unordered_set<const AstVar*> m_memberVarps;
 
     // STATE - for current visit position (use VL_RESTORER)
     AstActive* m_activep = nullptr;  // Current activate
@@ -480,7 +487,11 @@ class DelayedVisitor final : public VNVisitor {
         // The 'pre' logic of most schemes would undo the updates of NBAs that can execute outside
         // the 'nba' region (see m_inSuspendableOrFork). With --timing, defer them to the NBA
         // region, and so the other NBAs to the same variable too, to keep them in order.
-        if (m_deferNbas && vscpInfo.m_inSuspOrFork) return Scheme::Generic;
+        // Likewise if an NBA through a virtual interface, or in a function of an interface, might
+        // update the same variable.
+        if (m_deferNbas && (vscpInfo.m_inSuspOrFork || m_memberVarps.count(vscp->varp()))) {
+            return Scheme::Generic;
+        }
 
         const AstNodeDType* const dtypep = vscp->dtypep()->skipRefp();
         // Unpacked arrays
@@ -1225,6 +1236,30 @@ class DelayedVisitor final : public VNVisitor {
         }
     }
 
+    // If the NBA with left hand side 'lhsp' updates a member reached through a handle, or a
+    // non-static class property, return the member
+    static const AstVar* updatedMember(const AstNodeExpr* lhsp) {
+        while (true) {
+            if (const AstSel* const selp = VN_CAST(lhsp, Sel)) {
+                lhsp = selp->fromp();
+            } else if (const AstNodeSel* const selp = VN_CAST(lhsp, NodeSel)) {
+                lhsp = selp->fromp();
+            } else if (const AstGetcRefN* const selp = VN_CAST(lhsp, GetcRefN)) {
+                lhsp = selp->lhsp();
+            } else if (const AstStructSel* const selp = VN_CAST(lhsp, StructSel)) {
+                lhsp = selp->fromp();
+            } else if (const AstMemberSel* const selp = VN_CAST(lhsp, MemberSel)) {
+                return selp->varp();
+            } else {
+                break;
+            }
+        }
+        const AstVarRef* const refp = VN_CAST(lhsp, VarRef);
+        if (!refp) return nullptr;
+        const AstVar* const varp = refp->varp();
+        return varp->isClassMember() && !varp->lifetime().isStatic() ? varp : nullptr;
+    }
+
     // Record where a variable is assigned
     void recordWriteRef(AstVarRef* nodep, bool nonBlocking) {
         // Ignore references in certain contexts
@@ -1251,6 +1286,15 @@ class DelayedVisitor final : public VNVisitor {
     void visit(AstNetlist* nodep) override {
         iterateChildren(nodep);
         analyseCalls();
+        // The commit might update an interface member in any instance, as far as scheduling is
+        // concerned. Those also updated directly are targets of their own scheme.
+        if (!m_memberVarps.empty()) {
+            nodep->foreach([&](AstVarScope* vscp) {
+                if (m_memberVarps.count(vscp->varp()) && !m_vscpInfo(vscp).m_firstNbaRefp) {
+                    addNbaCommitTarget(vscp);
+                }
+            });
+        }
         // Decide which scheme to use for each variable and do the 'prepare' step
         for (AstVarScope* const vscp : m_vscps) {
             VarScopeInfo& vscpInfo = m_vscpInfo(vscp);
@@ -1551,8 +1595,26 @@ class DelayedVisitor final : public VNVisitor {
                 m_currNbaLhsRefp = refp;
             }
         });
+        // An update of a member reached through a handle, or of a non-static class property,
+        // updates no statically known variable in a scope to choose a scheme for, so defer it on
+        // its own
+        if (const AstVar* const memberp = updatedMember(nodep->lhsp())) {
+            if (!m_deferNbas) {
+                nodep->v3warn(E_NOTIMING,
+                              "Delayed assignment through a class or interface handle requires "
+                              "--timing");
+                return;
+            }
+            m_memberVarps.insert(memberp);
+            noteDeferredHere();
+            deferNba(nodep, memberp, m_cfuncp != nullptr);
+            return;
+        }
         // The target variable of the NBA (there can only be one per NBA at this point)
         AstVarScope* const vscp = m_currNbaLhsRefp->varScopep();
+        // A function of an interface might be called through a virtual interface, and so update
+        // the member of any instance, like an NBA through a handle
+        if (m_cfuncp && VN_IS(m_scopep->modp(), Iface)) m_memberVarps.insert(vscp->varp());
         // Record it on first encounter
         VarScopeInfo& vscpInfo = m_vscpInfo(vscp);
         if (!vscpInfo.m_firstNbaRefp) m_vscps.emplace_back(vscp);
