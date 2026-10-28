@@ -131,7 +131,7 @@
 //    This resumes the coroutines in the order they were deferred. V3Order
 //    orders it after the clocked logic deferring in the same pass.
 //
-// TODO: generic LHS scheme as discussed in #5092
+// TODO: use the generic scheme without --timing too, as discussed in #5092
 //
 //*************************************************************************
 
@@ -495,12 +495,13 @@ class DelayedVisitor final : public VNVisitor {
             const AstBasicDType* const basicp = uaDTypep->basicp();
             // If used in a loop, we must have a dynamic commit queue. (Also works in suspendables)
             if (vscpInfo.m_inLoop) {
-                // Arrays with compound element types are currently not supported in loops
+                // Arrays with compound element types are only supported in loops by the generic
+                // scheme
                 if (!basicp
                     || !(basicp->isIntegralOrPacked()  //
                          || basicp->isDouble()  //
                          || basicp->isString())) {
-                    return Scheme::UnsupportedCompoundArrayInLoop;
+                    return m_deferNbas ? Scheme::Generic : Scheme::UnsupportedCompoundArrayInLoop;
                 }
                 if (vscpInfo.m_partial) return Scheme::ValueQueuePartial;
                 return Scheme::ValueQueueWhole;
@@ -510,15 +511,23 @@ class DelayedVisitor final : public VNVisitor {
             if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
             // Otherwise if an array of packed/basic elements, use the shared flag scheme
             if (basicp) return Scheme::FlagShared;
-            // Finally fall back on the shadow variable scheme, e.g. for
-            // arrays of unpacked structs. This will be slow.
-            // TODO: generic LHS scheme as discussed in #5092
-            return Scheme::ShadowVar;
+            // Finally fall back on the generic scheme, e.g. for arrays of unpacked structs, or
+            // without --timing on the shadow variable scheme, which will be slow
+            return m_deferNbas ? Scheme::Generic : Scheme::ShadowVar;
         }
 
         // Likewise, the 'pre' logic of the shadow variable scheme would undo the updates of a
         // suspendable process or fork, so use the unique flag scheme
         if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
+
+        // With --timing, update an unpacked struct or union, or a dynamically sized variable, with
+        // the generic scheme, rather than copying all of it in and out whenever triggered. It only
+        // writes what the NBA updates, so blocking assignments to other parts are fine too.
+        if (m_deferNbas
+            && (dtypep->isDynamicallySized()
+                || (VN_IS(dtypep, NodeUOrStructDType) && dtypep->isCompound()))) {
+            return Scheme::Generic;
+        }
 
         const bool isIntegralOrPacked = dtypep->isIntegralOrPacked();
         // Check for mixed usage (this also warns if not OK)
