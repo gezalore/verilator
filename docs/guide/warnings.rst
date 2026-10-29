@@ -294,40 +294,13 @@ List Of Warnings
 
 .. option:: BLKLOOPINIT
 
-   Indicates certain constructs where non-blocking assignments to unpacked
-   arrays (memories) are not supported inside loops. These typically appear in
-   initialization/reset code:
+   Historical, never issued since version 5.056.
 
-   .. code-block:: sv
-
-      always @(posedge clk)
-        if (~reset_l)
-          for (i=0; i<`ARRAY_SIZE; i++)
-            array[i] <= 0;  // Non-blocking assignment inside loop
-        else
-          array[address] <= data;
-
-   While this is supported in typical synthesizable code (including the
-   example above), some complicated cases are not supported. Namely:
-
-   1. If the above loop is inside a suspendable process or fork statement.
-
-   2. If the variable is also the target of a '<=' non-blocking assignment
-   in a suspendable process or fork statement (in addition to a synthesizable
-   loop).
-
-   3. If the element type of the array is a compound type.
-
-   4. In versions before 5.026, any delayed assignment to an array.
-
-   It might slightly improve run-time performance if you change the
-   non-blocking assignment inside the loop into a blocking assignment
-   (that is: use '=' instead of '<='), if possible.
-
-   This message is only seen on large or complicated loops because
-   Verilator generally unrolls small loops. You may want to try increasing
-   :vlopt:`--unroll-count` (and occasionally :vlopt:`--unroll-stmts`),
-   which will raise the small loop bar to avoid this error.
+   Indicated that a non-blocking assignment to an unpacked array (memory)
+   inside a loop was not supported. In earlier versions, this was the case
+   with some complicated constructs, such as an array with a compound
+   element type, and before version 5.026, any non-blocking assignment to an
+   array inside a loop that was not unrolled.
 
 
 .. option:: BLKSEQ
@@ -509,6 +482,20 @@ List Of Warnings
    Results in:
 
    .. include:: ../../docs/gen/ex_COMBDLY_msg.rst
+
+
+.. option:: COMBDLYCALL
+
+   Error issued when a function or task called from combinational logic
+   (including through an arbitrary static call chain, and through virtual
+   methods) contains a non-blocking assignment `<=`, or a non-blocking event
+   trigger `->>`. Unlike in the combinational logic block itself (see
+   :option:`COMBDLY`), Verilator cannot convert it to the blocking form, as the
+   function or task might also be called from elsewhere.
+
+   This error can be disabled. Disabling it is only safe if no non-blocking
+   assignment executes at runtime through the reported call site. Otherwise the
+   simulation outcome is unpredictable.
 
 
 .. option:: CONSTRAINTIGN

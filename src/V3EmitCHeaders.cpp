@@ -404,10 +404,17 @@ class EmitCHeader final : public EmitCBaseVisitorConst {
     }
     void emitUnpackedUOrSBody(AstNodeUOrStructDType* sdtypep) {
         putns(sdtypep, sdtypep->verilogKwd());  // "struct"/"union"
-        puts(" " + EmitCUtil::prefixNameProtect(sdtypep) + " {\n");
+        puts(" " + EmitCUtil::prefixNameProtect(sdtypep));
+        if (sdtypep->isClosure()) puts(" : public VlClosure<" + EmitCUtil::symClassName() + ">");
+        puts(" {\n");
         for (const AstMemberDType* const itemp : sdtypep->memberspList()) {
             putns(itemp, itemp->dtypep()->cType(itemp->nameProtect(), false, false));
             puts(";\n");
+        }
+        // Closures are only passed to their function, never compared. Might have no members.
+        if (sdtypep->isClosure()) {
+            puts("};\n");
+            return;
         }
 
         // Three helper functions for struct constrained randomization:

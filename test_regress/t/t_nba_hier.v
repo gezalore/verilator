@@ -27,7 +27,7 @@ module t;
   sub b_1 ();
   always begin
     // Having this @posedge here makes this a 'suspendable' process, causing
-    // the use of the FlagUnique scheme
+    // the use of the GenericGlobal scheme
     @(posedge clk);
     b_0.x[3:0] <= ~x[3:0];
     b_1.x[7:0] <= ~x;
