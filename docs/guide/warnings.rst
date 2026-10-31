@@ -492,12 +492,12 @@ List Of Warnings
 
    .. TODO better example
 
-   Warns that there is a delayed assignment inside of a combinatorial
-   block. Using delayed assignments in this way is considered bad form, and
-   may lead to the simulator not matching synthesis. If this message is
-   suppressed, Verilator, like synthesis, will convert this to a
-   non-delayed assignment, which may result in logic races or other
-   nasties. See
+   Warns that there is a delayed assignment, or a nonblocking event trigger
+   `->>`, inside of a combinatorial block. Using delayed assignments in this
+   way is considered bad form, and may lead to the simulator not matching
+   synthesis. If this message is suppressed, Verilator, like synthesis, will
+   convert this to a non-delayed assignment, or a `->` event trigger, which
+   may result in logic races or other nasties. See
    `http://www.sunburst-design.com/papers/CummingsSNUG2000SJ_NBA.pdf
    <http://www.sunburst-design.com/papers/CummingsSNUG2000SJ_NBA.pdf>`_
 
@@ -889,11 +889,12 @@ List Of Warnings
 
 .. option:: FINALDLY
 
-   Error issued when a non-blocking assignment `<=` is used in a
-   `final` block.
+   Error issued when a non-blocking assignment `<=`, or a nonblocking event
+   trigger `->>`, is used in a `final` block.
 
    This error can be disabled. If disabled, the assignment will be
-   executed as a `=` blocking assignment.
+   executed as a `=` blocking assignment, and the event trigger as a `->`
+   event trigger.
 
    Faulty example:
 

@@ -390,17 +390,23 @@ private:
     // MEMBERS
     const CheckType m_check;  // Process type we are checking
 
+    // METHODS
+    // Issue appropriate warning, for the non-blocking 'what' using 'nbOp', instead of 'bOp'
+    void warn(AstNode* nodep, const char* what, const char* nbOp, const char* bOp) {
+        if (m_check == CT_FINAL) {
+            nodep->v3warn(FINALDLY, "Non-blocking " << what << " '" << nbOp << "' in final block");
+        } else {
+            nodep->v3warn(COMBDLY, "Non-blocking " << what << " '" << nbOp
+                                                   << "' in combinational logic process\n"
+                                                   << nodep->warnMore()
+                                                   << "... This will be executed as a blocking "
+                                                   << what << " '" << bOp << "'!");
+        }
+    }
+
     // VISITORS
     void visit(AstAssignDly* nodep) override {
-        // Issue appropriate warning
-        if (m_check == CT_FINAL) {
-            nodep->v3warn(FINALDLY, "Non-blocking assignment '<=' in final block");
-        } else {
-            nodep->v3warn(COMBDLY,
-                          "Non-blocking assignment '<=' in combinational logic process\n"
-                              << nodep->warnMore()
-                              << "... This will be executed as a blocking assignment '='!");
-        }
+        warn(nodep, "assignment", "<=", "=");
 
         // Convert to blocking assignment
         nodep->replaceWith(new AstAssign{
@@ -408,6 +414,15 @@ private:
             nodep->lhsp()->unlinkFrBack(),  //
             nodep->rhsp()->unlinkFrBack(),  //
             nodep->timingControlp() ? nodep->timingControlp()->unlinkFrBack() : nullptr});
+        VL_DO_DANGLING(nodep->deleteTree(), nodep);
+    }
+    void visit(AstFireEvent* nodep) override {
+        if (!nodep->isDelayed()) return;
+        warn(nodep, "event trigger", "->>", "->");
+
+        // Convert to blocking event trigger
+        nodep->replaceWith(
+            new AstFireEvent{nodep->fileline(), nodep->operandp()->unlinkFrBack(), false});
         VL_DO_DANGLING(nodep->deleteTree(), nodep);
     }
 
