@@ -823,6 +823,7 @@ public:
     }
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
+    bool isPure() override { return false; }
     bool isDelayed() const { return m_delayed; }
 };
 class AstInitialAutomaticStmt final : public AstNodeStmt {
