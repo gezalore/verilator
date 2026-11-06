@@ -18,6 +18,8 @@
 //          Each VARREF/FUNCCALL
 //              Change varref name() to be relative to current module
 //              Remove varScopep()
+//          Each CFUNC
+//              Remove scopep()
 //          This allows for better V3Combine'ing.
 //
 //*************************************************************************
@@ -53,6 +55,7 @@ class DescopeVisitor final : public VNVisitor {
     bool m_modSingleton = false;  // m_modp is only instantiated once
     FuncMmap m_modFuncs;  // Name of public functions added
     std::map<const AstScope*, ScopeSelfPtr> m_scopeToSelf;  // Scope to self pointers
+    std::vector<AstCFunc*> m_cfuncps;  // All functions, to clear their scopes when done
 
     // METHODS
 
@@ -140,6 +143,7 @@ class DescopeVisitor final : public VNVisitor {
                 if (newfuncp->stmtsp()) newfuncp->stmtsp()->unlinkFrBackWithNext()->deleteTree();
                 newfuncp->name(name);
                 newfuncp->isStatic(false);
+                newfuncp->scopep(nullptr);
                 topFuncp->addNextHere(newfuncp);
                 // In the body, call each function if it matches the given scope
                 for (FuncMmap::iterator eachIt = it;
@@ -252,8 +256,6 @@ class DescopeVisitor final : public VNVisitor {
         UASSERT_OBJ(m_scopep, nodep, "Node not under scope");
         const AstScope* const scopep = nodep->funcp()->scopep();
         nodep->selfPointer(descopedSelfPointer(scopep));
-        // Can't do this, as we may have more calls later
-        // nodep->funcp()->scopep(nullptr);
     }
     void visit(AstScopeName* nodep) override {
         // Print a %m under this instance as its vlNamep, which holds its pretty name, plus the
@@ -284,6 +286,7 @@ class DescopeVisitor final : public VNVisitor {
             m_funcp = nodep;
             iterateChildren(nodep);
             nodep->user1(true);
+            m_cfuncps.push_back(nodep);
             // If it's under a scope, move it up to the top
             if (m_scopep) {
                 nodep->unlinkFrBack();
@@ -303,7 +306,11 @@ class DescopeVisitor final : public VNVisitor {
 
 public:
     // CONSTRUCTORS
-    explicit DescopeVisitor(AstNetlist* nodep) { iterate(nodep); }
+    explicit DescopeVisitor(AstNetlist* nodep) {
+        iterate(nodep);
+        // Calls carry the self pointer now, the function scopes are no longer needed
+        for (AstCFunc* const funcp : m_cfuncps) funcp->scopep(nullptr);
+    }
     ~DescopeVisitor() override = default;
 };
 

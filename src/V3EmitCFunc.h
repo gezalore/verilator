@@ -421,7 +421,7 @@ public:
 
         puts(" {\n");
         if (nodep->isConstructor()) {
-            const AstClass* const classp = VN_CAST(nodep->scopep()->modp(), Class);
+            const AstClass* const classp = VN_CAST(m_modp, Class);
             if (classp && classp->extendsp()) putConstructorSubinit(classp, nodep);
         }
 

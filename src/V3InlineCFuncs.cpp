@@ -304,8 +304,12 @@ class InlineCFuncsVisitor final : public VNVisitor {
                 const size_t limit = callerp->isTrace() ? m_maxSizeTrace : m_maxSizeCFunc;
                 if (callerVtxp->size() + calleeVtxp->size() > limit) continue;
 
-                // Can't do it if it's in a different scope, self pointers differ
-                if (callerp->scopep() != calleep->scopep()) continue;
+                // Relative references in the callee must resolve to the same instance in the
+                // caller. Static functions only use absolute references.
+                if (!calleep->isStatic()
+                    && !(callp->selfPointer() == VSelfPointerText{VSelfPointerText::This{}})) {
+                    continue;
+                }
 
                 // Inline it
                 if (!nInlined) ++m_statFuncsInlined;
