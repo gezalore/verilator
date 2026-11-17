@@ -75,17 +75,24 @@ class SchedLogicVertex final : public V3GraphVertex {
     AstScope* const m_scopep;  // Scope of the logic
     AstSenTree* const m_senTreep;  // Sensitivity of the logic
     AstNodeProcedure* const m_procp;  // The process this vertex represents
+    const std::shared_ptr<const std::unordered_set<const AstVarScope*>>
+        m_inputsp;  // Input variables of the process, if combinational
 
 public:
     SchedLogicVertex(V3Graph* graphp, AstScope* scopep, AstSenTree* senTreep,
-                     AstNodeProcedure* procp)
+                     AstNodeProcedure* procp,
+                     const std::shared_ptr<const std::unordered_set<const AstVarScope*>>& inputsp)
         : V3GraphVertex{graphp}
         , m_scopep{scopep}
         , m_senTreep{senTreep}
-        , m_procp{procp} {}
+        , m_procp{procp}
+        , m_inputsp{inputsp} {}
     AstScope* scopep() const { return m_scopep; }
     AstSenTree* senTreep() const { return m_senTreep; }
     AstNodeProcedure* procp() const { return m_procp; }
+    const std::shared_ptr<const std::unordered_set<const AstVarScope*>>& inputsp() const {
+        return m_inputsp;
+    }
 
     // LCOV_EXCL_START // Debug code
     string name() const override VL_MT_STABLE {
@@ -130,6 +137,7 @@ class SchedGraphBuilder final : public VNVisitorConst {
     V3Graph* const m_graphp = new V3Graph;  // The dataflow graph being built
     // The vertices associated with a unique AstSenItem
     std::unordered_map<VNRef<AstSenItem>, SchedSenVertex*> m_senVertices;
+    const LogicByScope* m_lbsp = nullptr;  // The LogicByScope being processed
     AstScope* m_scopep = nullptr;  // AstScope of the current AstActive
     AstSenTree* m_senTreep = nullptr;  // AstSenTree of the current AstActive
     // Predicate for whether a read of the given variable triggers this block
@@ -185,7 +193,7 @@ class SchedGraphBuilder final : public VNVisitorConst {
         UASSERT_OBJ(m_senTreep, nodep, "Should be under AstActive");
 
         SchedLogicVertex* const logicVtxp
-            = new SchedLogicVertex{m_graphp, m_scopep, m_senTreep, nodep};
+            = new SchedLogicVertex{m_graphp, m_scopep, m_senTreep, nodep, m_lbsp->inputsp(nodep)};
 
         // Clocked or hybrid logic has explicit sensitivity, so add edge from sensitivity vertex
         if (!m_senTreep->hasCombo()) {
@@ -267,11 +275,13 @@ class SchedGraphBuilder final : public VNVisitorConst {
                       const LogicByScope& hybridLogic) {
         // Build the data flow graph
         const auto iter = [this](const LogicByScope& lbs) {
+            m_lbsp = &lbs;
             for (const auto& entry : lbs) {
                 m_scopep = entry.m_scopep;
                 iterateConst(entry.m_activep);
                 m_scopep = nullptr;
             }
+            m_lbsp = nullptr;
         };
         // Clocked logic is never triggered by reads
         m_readTriggersThisLogic = [](AstVarScope*) { return false; };
@@ -366,7 +376,7 @@ LogicRegions partition(LogicByScope& clockedLogic, LogicByScope& combinationalLo
             LogicByScope& lbs = toAct ? result.m_act : result.m_nba;
             AstNodeProcedure* const procp = lvtxp->procp();
             procp->unlinkFrBack();
-            lbs.add(lvtxp->scopep(), lvtxp->senTreep(), procp);
+            lbs.add(lvtxp->scopep(), lvtxp->senTreep(), procp, lvtxp->inputsp());
         }
     }
 
@@ -410,12 +420,12 @@ LogicRegions partition(LogicByScope& clockedLogic, LogicByScope& combinationalLo
                     });
                     LogicByScope& lbs = toActiveRegion ? result.m_pre : result.m_nba;
                     logicp->unlinkFrBack();
-                    lbs.add(scopep, activep->sentreep(), logicp);
+                    lbs.add(scopep, activep->sentreep(), logicp, nullptr);
                 } else {
                     UASSERT_OBJ(VN_IS(nodep, AlwaysPost), nodep,
                                 "Unexpected node type " << nodep->typeName());
                     nodep->unlinkFrBack();
-                    result.m_nba.add(scopep, activep->sentreep(), nodep);
+                    result.m_nba.add(scopep, activep->sentreep(), nodep, nullptr);
                 }
             }
         }

@@ -24,6 +24,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -102,6 +103,11 @@ public:
 private:
     // STATE
     std::vector<Entry> m_entries;  // The AstActives held, with their scopes
+    // The input variables of each combinational process held: the variables it might read
+    // before assigning them, so it needs to run when they change
+    std::unordered_map<const AstNodeProcedure*,
+                       std::shared_ptr<const std::unordered_set<const AstVarScope*>>>
+        m_inputs;
 
 public:
     // METHODS
@@ -118,21 +124,39 @@ public:
     // Add an AstActive under the given scope
     void add(AstScope* scopep, AstActive* activep) { m_entries.push_back({scopep, activep, {}}); }
 
-    // Add a process
-    void add(AstScope* scopep, AstSenTree* senTreep, AstNodeProcedure* procp) {
+    // Add a process, with its input variables if it is combinational
+    void add(AstScope* scopep, AstSenTree* senTreep, AstNodeProcedure* procp,
+             const std::shared_ptr<const std::unordered_set<const AstVarScope*>>& inputsp) {
         UASSERT_OBJ(!procp->backp(), procp, "Already linked");
         if (m_entries.empty() || m_entries.back().m_scopep != scopep
             || m_entries.back().m_activep->sentreep() != senTreep) {
             add(scopep, new AstActive{procp->fileline(), "", senTreep});
         }
         m_entries.back().m_activep->addProcsp(procp);
+        if (inputsp) m_inputs.emplace(procp, inputsp);
     };
+
+    // The input variables of the given process held, nullptr if it is not combinational
+    std::shared_ptr<const std::unordered_set<const AstVarScope*>>
+    inputsp(const AstNodeProcedure* procp) const {
+        const auto it = m_inputs.find(procp);
+        return it == m_inputs.end() ? nullptr : it->second;
+    }
+    void inputsp(const AstNodeProcedure* procp,
+                 const std::shared_ptr<const std::unordered_set<const AstVarScope*>>& inputsp) {
+        m_inputs[procp] = inputsp;
+    }
 
     // Create copy, with the AstActives cloned
     LogicByScope clone() const {
         LogicByScope result;
         for (const Entry& entry : m_entries) {
             result.add(entry.m_scopep, entry.m_activep->cloneTree(false));
+            for (const AstNodeProcedure* const procp : entry.m_activep->procspList()) {
+                const std::shared_ptr<const std::unordered_set<const AstVarScope*>> inputsp
+                    = this->inputsp(procp);
+                if (inputsp) result.inputsp(procp->clonep(), inputsp);
+            }
         }
         return result;
     }
@@ -150,6 +174,7 @@ public:
             VL_DO_DANGLING(activep->deleteTree(), activep);
         }
         m_entries.clear();
+        m_inputs.clear();
     };
 
     void foreachProcess(const std::function<void(AstNodeProcedure*)>& f) const {
@@ -547,6 +572,9 @@ AstNodeStmt* incrementVar(AstVarScope* vscp);
 AstNodeStmt* callVoidFunc(AstCFunc* funcp);
 // Split large function according to --output-split-cfuncs
 void splitCheck(AstCFunc* ofuncp);
+// The input variables of the given combinational process
+std::shared_ptr<const std::unordered_set<const AstVarScope*>>
+combInputs(const AstNodeProcedure* procp);
 }  // namespace util
 
 void beforeTrigVisitor(AstNetlist* netlistp, SenExprBuilder& senExprBuilder,

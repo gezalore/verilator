@@ -148,6 +148,9 @@ std::unique_ptr<Graph> buildGraph(const LogicByScope& lbs) {
 
             SchedAcyclicLogicVertex* const lvtxp
                 = new SchedAcyclicLogicVertex{graphp.get(), nodep, scopep};
+            const std::shared_ptr<const std::unordered_set<const AstVarScope*>> inputsp
+                = lbs.inputsp(nodep);
+            UASSERT_OBJ(inputsp, nodep, "Combinational logic without input variables");
             const VNUser2InUse user2InUse;
             const VNUser3InUse user3InUse;
 
@@ -164,9 +167,7 @@ std::unique_ptr<Graph> buildGraph(const LogicByScope& lbs) {
                     && !vscp->user2SetOnce())
                     addEdge(lvtxp, vvtxp, weight, true);
                 // If read, add var -> logic edge
-                // Note: Use same heuristic as ordering does to ignore written variables
-                // TODO: Use live variable analysis.
-                if (refp->access().isReadOrRW() && !vscp->user3SetOnce() && !vscp->user2()
+                if (refp->access().isReadOrRW() && !vscp->user3SetOnce() && inputsp->count(vscp)
                     && !forceReadEdgeIgnores.count(vscp))
                     addEdge(vvtxp, lvtxp, weight, true);
             });
@@ -445,7 +446,7 @@ void dumpSccs(V3Graph* graphp) {
     }
 }
 
-LogicByScope fixCuts(AstNetlist* netlistp,
+LogicByScope fixCuts(AstNetlist* netlistp, const LogicByScope& combinationalLogic,
                      const std::vector<SchedAcyclicVarVertex*>& cutVertices) {
     // For all logic that reads a cut vertex, build a map from logic -> list of cut AstVarScope
     // they read. Also build a vector of the involved logic for deterministic results.
@@ -480,7 +481,8 @@ LogicByScope fixCuts(AstNetlist* netlistp,
         }
         AstSenTree* const senTreep = new AstSenTree{flp, senItemsp};
         // Add logic to result with new sensitivity
-        result.add(lvtxp->scopep(), finder.getSenTree(senTreep), procp);
+        result.add(lvtxp->scopep(), finder.getSenTree(senTreep), procp,
+                   combinationalLogic.inputsp(procp));
         // SenTreeFinder::getSenTree clones, so clean up
         VL_DO_DANGLING(senTreep->deleteTree(), senTreep);
     }
@@ -521,7 +523,7 @@ LogicByScope breakCycles(AstNetlist* netlistp, const LogicByScope& combinational
     if (dumpLevel() >= 6) dumpSccs(graphp.get());
 
     // Fix cuts by converting dependent logic to use hybrid sensitivities
-    return fixCuts(netlistp, cutVertices);
+    return fixCuts(netlistp, combinationalLogic, cutVertices);
 }
 
 }  // namespace V3Sched

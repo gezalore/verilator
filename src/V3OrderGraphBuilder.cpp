@@ -93,6 +93,9 @@ class OrderGraphBuilder final : public VNVisitorConst {
     // STATE
     OrderGraph* const m_graphp;  // The ordering graph built by this visitor
     OrderLogicVertex* m_logicVxp = nullptr;  // Current logic block being analyzed
+    const V3Sched::LogicByScope* m_lbsp = nullptr;  // The LogicByScope being processed
+    // Input variables of the current combinational logic block
+    std::shared_ptr<const std::unordered_set<const AstVarScope*>> m_inputsp;
     std::vector<AstVarScope*> m_accessedVscps;  // Variables accessed by the current logic block
 
     // Current AstScope being processed
@@ -129,6 +132,10 @@ class OrderGraphBuilder final : public VNVisitorConst {
             V3Sched::util::collectForceReadEdgeIgnores(nodep, m_forceReadEdgeIgnores);
         // Create LogicVertex for this logic node
         m_logicVxp = new OrderLogicVertex{m_graphp, m_scopep, m_domainp, m_hybridp, nodep};
+        if (!m_inClocked) {
+            m_inputsp = m_lbsp->inputsp(nodep);
+            UASSERT_OBJ(m_inputsp, nodep, "Combinational logic without input variables");
+        }
         // Gather variable dependencies based on usage
         iterateChildrenConst(nodep);
         if (m_parallel) {
@@ -144,6 +151,7 @@ class OrderGraphBuilder final : public VNVisitorConst {
         }
         // Finished with this logic
         m_logicVxp = nullptr;
+        m_inputsp = nullptr;
         m_forceReadEdgeIgnores.clear();
     }
 
@@ -242,21 +250,9 @@ class OrderGraphBuilder final : public VNVisitorConst {
         bool con = false;
         if (!prevCon && access.isReadOrRW()) {
             con = true;
-            if ((prevGen || gen) && !m_inClocked) {
-                // Dangerous assumption:
-                // If a variable is consumed in the same combinational process that produced it
-                // earlier, consider it something like:
-                //      foo = 1
-                //      foo = foo + 1
-                // and still optimize. Note this will break though:
-                //      if (sometimes) foo = 1
-                //      foo = foo + 1
-                // TODO: Do this properly with liveness analysis (i.e.: if live, it's consumed)
-                //       Note however that this construct is not nicely synthesizable (yields
-                //       latch?).
-                con = false;
-            }
             if (!m_inClocked) {
+                // Only the inputs of combinational logic trigger it
+                if (!m_inputsp->count(varscp)) con = false;
                 // Ignored reads and references from within covergroups do not
                 // add to the combinational sensitivity of the block
                 if (m_forceReadEdgeIgnores.count(varscp) || m_cgRefBoundps) con = false;
@@ -451,6 +447,7 @@ class OrderGraphBuilder final : public VNVisitorConst {
         , m_cgRefBindings{cgRefBindings} {
         // Build the graph
         for (const V3Sched::LogicByScope* const lbsp : coll) {
+            m_lbsp = lbsp;
             for (const auto& entry : *lbsp) {
                 m_scopep = entry.m_scopep;
                 m_activeDomainp = m_graphp->domainp(entry.m_triggers);
@@ -458,6 +455,7 @@ class OrderGraphBuilder final : public VNVisitorConst {
                 m_scopep = nullptr;
                 m_activeDomainp = nullptr;
             }
+            m_lbsp = nullptr;
         }
     }
     ~OrderGraphBuilder() override = default;

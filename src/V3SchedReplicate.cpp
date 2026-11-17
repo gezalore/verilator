@@ -119,21 +119,29 @@ class SchedReplicateLogicVertex final : public SchedReplicateVertex {
     AstScope* const m_scopep;  // The enclosing AstScope of the logic node
     AstSenTree* const m_senTreep;  // The sensitivity of the logic node
     AstNodeProcedure* const m_procp;  // The process this vertex represents
+    const std::shared_ptr<const std::unordered_set<const AstVarScope*>>
+        m_inputsp;  // Input variables of the process, if combinational
     RegionFlags const m_assignedRegion;  // The region this logic is originally assigned to
 
 public:
-    SchedReplicateLogicVertex(V3Graph* graphp, AstScope* scopep, AstSenTree* senTreep,
-                              AstNodeProcedure* procp, RegionFlags assignedRegion)
+    SchedReplicateLogicVertex(
+        V3Graph* graphp, AstScope* scopep, AstSenTree* senTreep, AstNodeProcedure* procp,
+        const std::shared_ptr<const std::unordered_set<const AstVarScope*>>& inputsp,
+        RegionFlags assignedRegion)
         : SchedReplicateVertex{graphp}
         , m_scopep{scopep}
         , m_senTreep{senTreep}
         , m_procp{procp}
+        , m_inputsp{inputsp}
         , m_assignedRegion{assignedRegion} {
         addDrivingRegions(assignedRegion);
     }
     AstScope* scopep() const { return m_scopep; }
     AstSenTree* senTreep() const { return m_senTreep; }
     AstNodeProcedure* procp() const { return m_procp; }
+    const std::shared_ptr<const std::unordered_set<const AstVarScope*>>& inputsp() const {
+        return m_inputsp;
+    }
     RegionFlags assignedRegion() const { return m_assignedRegion; }
 
     // For graph dumping
@@ -187,7 +195,8 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
         new V3GraphEdge{graphp.get(), fromp, top, 1};
     };
 
-    const auto addLogic = [&](RegionFlags region, AstScope* scopep, AstActive* activep) {
+    const auto addLogic = [&](RegionFlags region, const LogicByScope& lbs, AstScope* scopep,
+                              AstActive* activep) {
         AstSenTree* const senTreep = activep->sentreep();
 
         // Predicate for whether a read of the given variable triggers this block
@@ -212,8 +221,13 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
         }
 
         for (AstNodeProcedure* const nodep : activep->procspList()) {
-            SchedReplicateLogicVertex* const lvtxp
-                = new SchedReplicateLogicVertex{graphp.get(), scopep, senTreep, nodep, region};
+            const std::shared_ptr<const std::unordered_set<const AstVarScope*>> inputsp
+                = lbs.inputsp(nodep);
+            if (!senTreep->hasClocked()) {
+                UASSERT_OBJ(inputsp, nodep, "Combinational logic without input variables");
+            }
+            SchedReplicateLogicVertex* const lvtxp = new SchedReplicateLogicVertex{
+                graphp.get(), scopep, senTreep, nodep, inputsp, region};
             const VNUser2InUse user2InUse;
             const VNUser3InUse user3InUse;
 
@@ -230,10 +244,9 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
                     && !vscp->user2SetOnce() && !VN_IS(nodep, AlwaysPostponed)) {  //
                     addEdge(lvtxp, vvtxp);
                 }
-                // If read, add var -> logic edge. Checked after the write, as in V3SchedAcyclic,
-                // so a read-write reference counts only as a write
+                // If read as an input by combinational logic, add var -> logic edge
                 if (refp->access().isReadOrRW() && !vscp->user3SetOnce()
-                    && readTriggersThisLogic(vscp) && !vscp->user2()
+                    && readTriggersThisLogic(vscp) && inputsp->count(vscp)
                     && !forceReadEdgeIgnores.count(vscp)) {  //
                     addEdge(vvtxp, lvtxp);
                 }
@@ -241,13 +254,21 @@ std::unique_ptr<Graph> buildGraph(const LogicRegions& logicRegions) {
         }
     };
 
-    for (const auto& entry : logicRegions.m_pre) addLogic(ACTIVE, entry.m_scopep, entry.m_activep);
-    for (const auto& entry : logicRegions.m_act) addLogic(ACTIVE, entry.m_scopep, entry.m_activep);
-    for (const auto& entry : logicRegions.m_nba) addLogic(NBA, entry.m_scopep, entry.m_activep);
-    for (const auto& entry : logicRegions.m_obs)
-        addLogic(OBSERVED, entry.m_scopep, entry.m_activep);
-    for (const auto& entry : logicRegions.m_react)
-        addLogic(REACTIVE, entry.m_scopep, entry.m_activep);
+    for (const auto& entry : logicRegions.m_pre) {
+        addLogic(ACTIVE, logicRegions.m_pre, entry.m_scopep, entry.m_activep);
+    }
+    for (const auto& entry : logicRegions.m_act) {
+        addLogic(ACTIVE, logicRegions.m_act, entry.m_scopep, entry.m_activep);
+    }
+    for (const auto& entry : logicRegions.m_nba) {
+        addLogic(NBA, logicRegions.m_nba, entry.m_scopep, entry.m_activep);
+    }
+    for (const auto& entry : logicRegions.m_obs) {
+        addLogic(OBSERVED, logicRegions.m_obs, entry.m_scopep, entry.m_activep);
+    }
+    for (const auto& entry : logicRegions.m_react) {
+        addLogic(REACTIVE, logicRegions.m_react, entry.m_scopep, entry.m_activep);
+    }
 
     return graphp;
 }
@@ -278,7 +299,8 @@ LogicReplicas replicate(Graph* graphp) {
     for (V3GraphVertex& vtx : graphp->vertices()) {
         if (SchedReplicateLogicVertex* const lvtxp = vtx.cast<SchedReplicateLogicVertex>()) {
             const auto replicateTo = [&](LogicByScope& lbs) {
-                lbs.add(lvtxp->scopep(), lvtxp->senTreep(), lvtxp->procp()->cloneTree(false));
+                lbs.add(lvtxp->scopep(), lvtxp->senTreep(), lvtxp->procp()->cloneTree(false),
+                        lvtxp->inputsp());
             };
             const uint8_t targetRegions = lvtxp->drivingRegions() & ~lvtxp->assignedRegion();
             UASSERT(!lvtxp->senTreep()->hasClocked() || targetRegions == 0,

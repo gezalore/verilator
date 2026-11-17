@@ -222,6 +222,30 @@ void splitCheck(AstCFunc* const ofuncp) {
     if (subFuncp) splitCheckFinishSubFunc(ofuncp, subFuncp, argVscps);
 }
 
+std::shared_ptr<const std::unordered_set<const AstVarScope*>>
+combInputs(const AstNodeProcedure* procp) {
+    // Dangerous assumption:
+    // A variable read after the process assigned it earlier (in tree order, with a read-write
+    // reference counting as an assignment) is not an input, considering it something like:
+    //      foo = 1
+    //      foo = foo + 1
+    // Note this will break though:
+    //      if (sometimes) foo = 1
+    //      foo = foo + 1
+    // TODO: Do this properly with liveness analysis (i.e.: if live, it's an input)
+    const std::shared_ptr<std::unordered_set<const AstVarScope*>> inputsp
+        = std::make_shared<std::unordered_set<const AstVarScope*>>();
+    std::unordered_set<const AstVarScope*> assigned;
+    procp->foreach([&](const AstVarRef* refp) {
+        const AstVarScope* const vscp = refp->varScopep();
+        if (refp->access().isWriteOrRW() && !refp->varp()->ignoreSchedWrite()) {
+            assigned.emplace(vscp);
+        }
+        if (refp->access().isReadOrRW() && !assigned.count(vscp)) inputsp->emplace(vscp);
+    });
+    return inputsp;
+}
+
 }  // namespace util
 
 }  // namespace V3Sched

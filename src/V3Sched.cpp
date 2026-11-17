@@ -222,6 +222,9 @@ LogicClasses gatherLogicClasses(AstNetlist* netlistp) {
                     result.m_postponed.add(scopep, activep);
                 } else {
                     result.m_comb.add(scopep, activep);
+                    for (const AstNodeProcedure* const procp : activep->procspList()) {
+                        result.m_comb.inputsp(procp, util::combInputs(procp));
+                    }
                 }
             } else {
                 UASSERT_OBJ(senTreep->hasClocked(), activep, "What else could it be?");
