@@ -238,12 +238,8 @@ class AstToDfgVisitor final : public VNVisitorConst {
 
         // Potentially convertible block
         ++m_ctx.m_inputs;
-        // Attempt to build CFG of AstAlways, give up if failed
+        // Build CFG of AstAlways
         std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(nodep->stmtsp());
-        if (!cfgp) {
-            ++m_ctx.m_nonRepCfg;
-            return false;
-        }
         // Gather written variables, give up if any are not supported
         const std::unique_ptr<std::vector<DfgVertexVar*>> oVarpsp = gatherWritten(nodep);
         if (!oVarpsp) return false;

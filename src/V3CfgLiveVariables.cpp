@@ -144,12 +144,13 @@ class CfgLiveVariables final : VNVisitorConst {
         // For each basic block, compute the gen and kill set via visit
         for (const V3GraphVertex& vtx : cfg.vertices()) {
             const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
-            if (m_abort) return;
             VL_RESTORER(m_currp);
             m_currp = &m_blockState[bb];
-            for (AstNode* const stmtp : bb.stmtps()) iterateConst(stmtp);
+            for (AstNode* const stmtp : bb.stmtps()) {
+                iterateConst(stmtp);
+                if (m_abort) return;
+            }
         }
-        if (m_abort) return;
 
         // Perform the flow analysis
         std::deque<const CfgBlock*> workList;

@@ -29,7 +29,10 @@
 // the last statement in the basic block. Most importantly, only the actual
 // condition check (e.g.: the 'condp' part of an AstIf) and branch is
 // executed in the host basic block, but not any of the body statements of
-// the conditoinal. The control flow graph has 2 unique basic blocks. The
+// the conditoinal. Similarly, only the timing control of an AstDelay,
+// AstEventControl or AstWait is executed where it appears, and the statements
+// under it follow in sequence. All other statements, including AstFork, are
+// executed as a unit. The control flow graph has 2 unique basic blocks. The
 // 'enter' block is the unique entry point of the represented program. It
 // has no predecessors and itself dominates all other basic blocks. The
 // 'exit' block is the unique exit point. It has no successors, and itself
@@ -282,7 +285,7 @@ class CfgGraph final : public V3Graph {
     // Implementation for insertTwoWayJoins
     CfgBlock* getOrCreateTwoWayJoinFor(CfgBlock* bbp);
 
-    // CONSTRUCTOR - use CfgGraph::build, which might fail, so this can't be public
+    // CONSTRUCTOR - use CfgGraph::build
     CfgGraph() = default;
 
 public:
@@ -291,7 +294,7 @@ public:
     // STATIC FUNCTIONS
 
     // Build CFG for the given list of statements
-    static std::unique_ptr<CfgGraph> build(AstNode* stmtsp);
+    static std::unique_ptr<CfgGraph> build(AstNodeStmt* stmtsp);
 
     // PUBLIC METHODS
 
