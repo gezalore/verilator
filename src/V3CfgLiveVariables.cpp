@@ -263,16 +263,21 @@ class CfgLiveVariables final : VNVisitorConst {
 
     // METHODS
 
+    // Bits live on entry to the CFG
+    const VarBits& liveIn() const { return m_blockState[m_cfg.enter()].m_liveIn; }
+
+    // Read bits are live, unless assigned earlier in the block
+    void read(AstVarScope* vscp, CfgBits bits) {
+        const auto it = m_currp->m_kill.find(vscp);
+        if (it != m_currp->m_kill.end()) bits.remove(it->second);
+        if (!bits.empty()) m_currp->m_gen[vscp].add(bits);
+    }
+
     // Account for the reads under the given node
     void references(AstNode* nodep) {
         const std::function<void(const CfgLocation&)> f = [this](const CfgLocation& loc) {
             if (!loc.m_refp->access().isReadOrRW()) return;
-            AstVarScope* const vscp = loc.m_refp->varScopep();
-            // Read bits are live, unless assigned earlier in the block
-            CfgBits bits{loc.m_lo, loc.m_hi};
-            const auto it = m_currp->m_kill.find(vscp);
-            if (it != m_currp->m_kill.end()) bits.remove(it->second);
-            if (!bits.empty()) m_currp->m_gen[vscp].add(bits);
+            read(loc.m_refp->varScopep(), CfgBits{loc.m_lo, loc.m_hi});
         };
         CfgLiveVariablesRefVisitor{nodep, m_bitSpaces, f};
     }
@@ -290,6 +295,28 @@ class CfgLiveVariables final : VNVisitorConst {
         // Writes of these do not count
         if (vscp->varp()->ignoreSchedWrite()) return;
         m_currp->m_kill[vscp].add(CfgBits{loc.m_lo, loc.m_hi});
+    }
+
+    // Kill what the given call definitely assigns
+    void called(AstNodeExpr* exprp) {
+        // Output arguments are assigned on return (IEEE 1800-2023 13.5.1)
+        if (AstNodeCCall* const callp = VN_CAST(exprp, NodeCCall)) {
+            for (AstNodeExpr* const argp : callp->argspList()) {
+                const AstVarRef* const refp = VN_CAST(argp, VarRef);
+                if (refp && refp->access().isWriteOnly()) assigned(argp);
+            }
+            return;
+        }
+        // Methods replacing the whole container
+        if (AstCMethodHard* const methodp = VN_CAST(exprp, CMethodHard)) {
+            switch (methodp->method()) {
+            case VCMethod::ASSOC_CLEAR:
+            case VCMethod::DYN_CLEAR:
+            case VCMethod::DYN_RENEW:
+            case VCMethod::DYN_RENEW_COPY: assigned(methodp->fromp()); break;
+            default: break;
+            }
+        }
     }
 
     // Apply transfer function of block, return true if changed
@@ -331,15 +358,14 @@ class CfgLiveVariables final : VNVisitorConst {
         assigned(nodep->lhsp());
     }
 
-    // Calls, output arguments are assigned on return (IEEE 1800-2023 13.5.1)
+    // Calls, reading before assigning the outputs
+    void visit(AstCAwait* nodep) override {
+        references(nodep);
+        called(nodep->exprp());
+    }
     void visit(AstStmtExpr* nodep) override {
         references(nodep);
-        AstNodeCCall* const callp = VN_CAST(nodep->exprp(), NodeCCall);
-        if (!callp) return;
-        for (AstNodeExpr* const argp : callp->argspList()) {
-            const AstVarRef* const refp = VN_CAST(argp, VarRef);
-            if (refp && refp->access().isWriteOnly()) assigned(argp);
-        }
+        called(nodep->exprp());
     }
 
     // Statements reading everything they reference, and definitely writing nothing
@@ -356,7 +382,6 @@ class CfgLiveVariables final : VNVisitorConst {
     void visit(AstFinish* nodep) override { references(nodep); }
     void visit(AstFinishFork* nodep) override { references(nodep); }
     void visit(AstFireEvent* nodep) override { references(nodep); }
-    void visit(AstFork* nodep) override { references(nodep); }
     void visit(AstMonitorOff* nodep) override { references(nodep); }
     void visit(AstNodeReadWriteMem* nodep) override { references(nodep); }
     void visit(AstPrintTimeScale* nodep) override { references(nodep); }
@@ -366,6 +391,17 @@ class CfgLiveVariables final : VNVisitorConst {
     void visit(AstSystemT* nodep) override { references(nodep); }
     void visit(AstTimeFormat* nodep) override { references(nodep); }
     void visit(AstWaitFork* nodep) override { references(nodep); }
+
+    // Forked processes read what is live on entry to them, and as they run concurrently with
+    // this process, they assign nothing definitely
+    void visit(AstFork* nodep) override {
+        UASSERT_OBJ(!nodep->stmtsp(), nodep, "Fork statements should have been lifted");
+        for (AstForkItem* const itemp : nodep->forkspList()) {
+            const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(itemp->stmtsp());
+            const CfgLiveVariables itemAnalysis{*cfgp};
+            for (const auto& pair : itemAnalysis.liveIn()) read(pair.first, pair.second);
+        }
+    }
 
     // Only the condition check belongs to the terminated basic block
     void visit(AstIf* nodep) override { references(nodep->condp()); }
@@ -420,10 +456,9 @@ public:
     static std::vector<AstVarScope*> apply(const CfgGraph& cfg) {
         CfgLiveVariables analysis{cfg};
         // Gather variables live in to the entry block
-        const VarBits& lin = analysis.m_blockState[cfg.enter()].m_liveIn;
         std::vector<AstVarScope*> result;
-        result.reserve(lin.size());
-        for (const auto& pair : lin) result.emplace_back(pair.first);
+        result.reserve(analysis.liveIn().size());
+        for (const auto& pair : analysis.liveIn()) result.emplace_back(pair.first);
         // Sort for stability
         std::stable_sort(result.begin(), result.end(), [](AstVarScope* ap, AstVarScope* bp) {  //
             return ap->name() < bp->name();

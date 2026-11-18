@@ -97,6 +97,7 @@ class CfgBuilder final : public VNVisitorConst {
     void visit(AstAssign* nodep) override { addStmt(nodep); }
     void visit(AstAssignDly* nodep) override { addStmt(nodep); }
     void visit(AstAssignW* nodep) override { addStmt(nodep); }
+    void visit(AstCAwait* nodep) override { addStmt(nodep); }
     void visit(AstCStmt* nodep) override { addStmt(nodep); }
     void visit(AstCStmtUser* nodep) override { addStmt(nodep); }
     void visit(AstComment*) override {}  // ignore entirely
@@ -121,6 +122,9 @@ class CfgBuilder final : public VNVisitorConst {
     void visit(AstSystemT* nodep) override { addStmt(nodep); }
     void visit(AstTimeFormat* nodep) override { addStmt(nodep); }
     void visit(AstWaitFork* nodep) override { addStmt(nodep); }
+
+    // Scope of C++ local variables, the statements under it simply follow
+    void visit(AstCLocalScope* nodep) override { iterateAndNextConstNull(nodep->stmtsp()); }
 
     // Timing control statements, followed by the statements under them
     void visit(AstDelay* nodep) override {
