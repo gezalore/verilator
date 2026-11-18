@@ -562,12 +562,10 @@ public:
 
 namespace V3Cfg {
 
-// Compute AstVarScopes live on entry to given CFG. That is, variables that might
-// be read before wholly assigned in the CFG. Returns nullptr if the analysis
-// failed due to unhandled statements involved in the CFG. The analysis is
+// Compute AstVarScopes live on entry to given CFG. That is, variables some bits
+// of which might be read before being assigned in the CFG. The analysis is
 // conservative and may return variables that are not actually live on entry.
-// On success, returns a vector of AstVarScope nodes that might be live on entry.
-std::unique_ptr<std::vector<AstVarScope*>> liveVarScopes(const CfgGraph&);
+std::vector<AstVarScope*> liveVarScopes(const CfgGraph&);
 
 }  //namespace V3Cfg
 

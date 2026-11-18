@@ -135,6 +135,8 @@ class AstToDfgVisitor final : public VNVisitorConst {
             if (refp->access().isReadOnly()) return false;
             AstVarScope* const vscp = refp->varScopep();
             if (!V3Dfg::isSupported(vscp)) return true;
+            // Variables with unusual scheduling semantics
+            if (vscp->varp()->ignoreSchedWrite()) return true;
             if (!vscp->user3SetOnce()) resp->emplace_back(getVarVertex(vscp));
             return false;
         });
@@ -168,17 +170,13 @@ class AstToDfgVisitor final : public VNVisitorConst {
     // Return nullptr if any are not supported.
     std::unique_ptr<std::vector<DfgVertexVar*>> gatherLive(const CfgGraph& cfg) {
         // Run analysis
-        std::unique_ptr<std::vector<AstVarScope*>> varps = V3Cfg::liveVarScopes(cfg);
-        if (!varps) {
-            ++m_ctx.m_nonRepLive;
-            return nullptr;
-        }
+        const std::vector<AstVarScope*> varps = V3Cfg::liveVarScopes(cfg);
 
         // Convert to vertics
         const VNUser3InUse user3InUse;
         std::unique_ptr<std::vector<DfgVertexVar*>> resp{new std::vector<DfgVertexVar*>{}};
-        resp->reserve(varps->size());
-        for (AstVarScope* const varp : *varps) {
+        resp->reserve(varps.size());
+        for (AstVarScope* const varp : varps) {
             if (!V3Dfg::isSupported(varp)) {
                 ++m_ctx.m_nonRepVar;
                 return nullptr;

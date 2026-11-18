@@ -20,6 +20,7 @@
 
 #include "V3PchAstNoMT.h"  // VL_MT_DISABLED_CODE_UNIT
 
+#include "V3Cfg.h"
 #include "V3EmitCBase.h"
 #include "V3EmitV.h"
 #include "V3Order.h"
@@ -222,29 +223,11 @@ void splitCheck(AstCFunc* const ofuncp) {
     if (subFuncp) splitCheckFinishSubFunc(ofuncp, subFuncp, argVscps);
 }
 
-std::unordered_set<const AstVarScope*>
-computeImplicitSensitivities(const AstNodeProcedure* procp) {
-    // Dangerous assumption:
-    // A variable read after the process assigned it earlier (in tree order, with a read-write
-    // reference counting as an assignment) is not an implicit sensitivity, considering it
-    // something like:
-    //      foo = 1
-    //      foo = foo + 1
-    // Note this will break though:
-    //      if (sometimes) foo = 1
-    //      foo = foo + 1
-    // TODO: Do this properly with liveness analysis (i.e.: if live, it's an implicit sensitivity)
-    std::unordered_set<const AstVarScope*> implicitSensitivities;
-    std::unordered_set<const AstVarScope*> assigned;
-    procp->foreach([&](const AstVarRef* refp) {
-        const AstVarScope* const vscp = refp->varScopep();
-        if (refp->access().isWriteOrRW() && !refp->varp()->ignoreSchedWrite()) {
-            assigned.emplace(vscp);
-        }
-        if (refp->access().isReadOrRW() && !assigned.count(vscp)) {
-            implicitSensitivities.emplace(vscp);
-        }
-    });
+std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp) {
+    // The variables live on entry, as the process might read them before assigning them
+    const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(procp->stmtsp());
+    const std::vector<AstVarScope*> liveps = V3Cfg::liveVarScopes(*cfgp);
+    std::unordered_set<const AstVarScope*> implicitSensitivities{liveps.begin(), liveps.end()};
     // Reads through forced values the process computes itself do not trigger it either
     VarScopeSet forceReadEdgeIgnores;
     collectForceReadEdgeIgnores(procp, forceReadEdgeIgnores);

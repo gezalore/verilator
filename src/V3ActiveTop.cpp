@@ -27,6 +27,7 @@
 
 #include "V3ActiveTop.h"
 
+#include "V3Cfg.h"
 #include "V3Const.h"
 #include "V3SenTree.h"
 
@@ -36,27 +37,14 @@ VL_DEFINE_DEBUG_FUNCTIONS;
 // Active class functions
 
 class ActiveTopVisitor final : public VNVisitor {
-    // NODE STATE
-    // AstVarScope::user1()  // bool.  Processed
-
     // STATE
     SenTreeFinder m_finder;  // Find global sentree's / add them under the AstTopScope
 
     // METHODS
-    static bool isInitial(AstNode* nodep) {
-        const VNUser1InUse user1InUse;
-        // Return true if no variables that read.
-        return nodep->forall([&](const AstVarRef* refp) -> bool {
-            AstVarScope* const vscp = refp->varScopep();
-            // Note: Use same heuristic as ordering does to ignore written variables
-            // TODO: Use live variable analysis.
-            if (refp->access().isWriteOnly()) {
-                vscp->user1(true);
-                return true;
-            }
-            // Read or ReadWrite: OK if written before
-            return vscp->user1();
-        });
+    // Return true if the given process reads no variables before assigning them
+    static bool isInitial(AstNodeProcedure* nodep) {
+        const std::unique_ptr<CfgGraph> cfgp = CfgGraph::build(nodep->stmtsp());
+        return V3Cfg::liveVarScopes(*cfgp).empty();
     }
 
     // VISITORS
@@ -128,9 +116,9 @@ class ActiveTopVisitor final : public VNVisitor {
             nodep->sentreep(wantp);
         }
 
-        // If this is combinational logic that does not read any variables, then it really is an
-        // initial block in disguise, so move such logic under an Initial AstActive, V3Order would
-        // prune these otherwise.
+        // If this is combinational logic that does not read any variables before assigning
+        // them, then it really is an initial block in disguise, so move such logic under an
+        // Initial AstActive, V3Order would prune these otherwise.
         // TODO: we should warn for these if they were 'always @*' as some (including strictly
         //       compliant) simulators will never execute these.
         if (nodep->sentreep()->hasCombo()) {

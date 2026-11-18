@@ -17,6 +17,14 @@
 // Classical data flow analysis computing live variables input to a CFG
 // https://en.wikipedia.org/wiki/Live-variable_analysis
 //
+// Liveness is computed for each bit of a variable. Every variable has a
+// linear bit space: a packed type is its bits, an unpacked array is its
+// elements in order, and an unpacked structure is its members in order. Any
+// other type is a single opaque unit. A read makes live the bits it might
+// read, and an assignment kills the bits it definitely writes. So a select
+// with a constant index is precise, and one with a variable index reads the
+// whole of what it selects from, but writes nothing definitely.
+//
 //*************************************************************************
 
 #include "config_build.h"
@@ -25,21 +33,225 @@
 #include "V3Ast.h"
 #include "V3Cfg.h"
 
-#include <memory>
+#include <algorithm>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 VL_DEFINE_DEBUG_FUNCTIONS;
 
+namespace {
+
+//######################################################################
+// Set of bits of a variable
+
+class CfgBits final {
+    // Sorted, disjoint, and non-adjacent [lo, hi) intervals
+    std::vector<std::pair<uint64_t, uint64_t>> m_intervals;
+
+public:
+    CfgBits() = default;
+    CfgBits(uint64_t lo, uint64_t hi) {
+        if (lo < hi) m_intervals.emplace_back(lo, hi);
+    }
+
+    bool empty() const { return m_intervals.empty(); }
+    bool operator==(const CfgBits& that) const { return m_intervals == that.m_intervals; }
+
+    // Add the given bits
+    void add(const CfgBits& that) {
+        std::vector<std::pair<uint64_t, uint64_t>> merged;
+        merged.reserve(m_intervals.size() + that.m_intervals.size());
+        std::merge(m_intervals.begin(), m_intervals.end(), that.m_intervals.begin(),
+                   that.m_intervals.end(), std::back_inserter(merged));
+        m_intervals.clear();
+        for (const std::pair<uint64_t, uint64_t>& interval : merged) {
+            if (!m_intervals.empty() && interval.first <= m_intervals.back().second) {
+                m_intervals.back().second = std::max(m_intervals.back().second, interval.second);
+            } else {
+                m_intervals.push_back(interval);
+            }
+        }
+    }
+
+    // Remove the given bits
+    void remove(const CfgBits& that) {
+        std::vector<std::pair<uint64_t, uint64_t>> result;
+        auto thatIt = that.m_intervals.begin();
+        for (const std::pair<uint64_t, uint64_t>& interval : m_intervals) {
+            uint64_t lo = interval.first;
+            const uint64_t hi = interval.second;
+            // Skip removed intervals wholly below this one
+            while (thatIt != that.m_intervals.end() && thatIt->second <= lo) ++thatIt;
+            // Keep the parts not covered by removed intervals
+            for (auto it = thatIt; lo < hi && it != that.m_intervals.end() && it->first < hi;
+                 ++it) {
+                if (it->first > lo) result.emplace_back(lo, it->first);
+                lo = std::max(lo, it->second);
+            }
+            if (lo < hi) result.emplace_back(lo, hi);
+        }
+        m_intervals = std::move(result);
+    }
+};
+
+//######################################################################
+// Bits of a variable an expression refers to
+
+struct CfgLocation final {
+    AstVarRef* m_refp = nullptr;  // The variable reference, nullptr if not a variable
+    uint64_t m_lo = 0;  // Lowest bit
+    uint64_t m_hi = 0;  // One past the highest bit
+    bool m_exact = true;  // Exactly these bits, or a part of them unknown at compile time
+};
+
+// The bit spaces of data types, cached
+class CfgBitSpaces final {
+    // Number of bits in the bit space of each data type
+    std::unordered_map<const AstNodeDType*, uint64_t> m_sizes;
+    // Offset and number of bits of each member of each unpacked structure
+    std::unordered_map<const AstStructDType*,
+                       std::unordered_map<std::string, std::pair<uint64_t, uint64_t>>>
+        m_members;
+
+public:
+    // Number of bits in the bit space of the given data type
+    uint64_t size(const AstNodeDType* dtypep) {
+        dtypep = dtypep->skipRefp();
+        const auto it = m_sizes.find(dtypep);
+        if (it != m_sizes.end()) return it->second;
+        uint64_t result = 1;
+        const AstStructDType* const sdtypep = VN_CAST(dtypep, StructDType);
+        if (const AstUnpackArrayDType* const adtypep = VN_CAST(dtypep, UnpackArrayDType)) {
+            result = adtypep->elementsConst() * size(adtypep->subDTypep());
+        } else if (sdtypep && !sdtypep->packed()) {
+            std::unordered_map<std::string, std::pair<uint64_t, uint64_t>>& members
+                = m_members[sdtypep];
+            result = 0;
+            for (const AstMemberDType* const memberp : sdtypep->memberspList()) {
+                const uint64_t memberSize = size(memberp->subDTypep());
+                members.emplace(memberp->name(), std::make_pair(result, memberSize));
+                result += memberSize;
+            }
+        } else if (dtypep->isIntegralOrPacked()) {
+            result = std::max(dtypep->width(), 1);
+        }
+        m_sizes.emplace(dtypep, result);
+        return result;
+    }
+
+    // The bits the given expression refers to
+    CfgLocation locate(AstNodeExpr* nodep) {
+        if (AstVarRef* const refp = VN_CAST(nodep, VarRef)) {
+            return {refp, 0, size(refp->varScopep()->dtypep()), true};
+        }
+        if (AstSel* const selp = VN_CAST(nodep, Sel)) {
+            CfgLocation loc = locate(selp->fromp());
+            if (!loc.m_refp || !loc.m_exact) return loc;
+            const AstConst* const lsbp = VN_CAST(selp->lsbp(), Const);
+            const uint64_t width = selp->widthConst();
+            if (lsbp && lsbp->num().fitsInUInt()
+                && lsbp->num().toUInt() + width <= loc.m_hi - loc.m_lo) {
+                loc.m_lo += lsbp->num().toUInt();
+                loc.m_hi = loc.m_lo + width;
+            } else {
+                loc.m_exact = false;
+            }
+            return loc;
+        }
+        if (AstArraySel* const aselp = VN_CAST(nodep, ArraySel)) {
+            CfgLocation loc = locate(aselp->fromp());
+            if (!loc.m_refp || !loc.m_exact) return loc;
+            const AstUnpackArrayDType* const adtypep
+                = VN_CAST(aselp->fromp()->dtypep()->skipRefp(), UnpackArrayDType);
+            const AstConst* const idxp = VN_CAST(aselp->bitp(), Const);
+            if (adtypep && idxp && idxp->num().fitsInUInt()
+                && idxp->num().toUInt() < static_cast<uint64_t>(adtypep->elementsConst())) {
+                const uint64_t elementSize = size(adtypep->subDTypep());
+                loc.m_lo += idxp->num().toUInt() * elementSize;
+                loc.m_hi = loc.m_lo + elementSize;
+            } else {
+                loc.m_exact = false;
+            }
+            return loc;
+        }
+        if (AstStructSel* const sselp = VN_CAST(nodep, StructSel)) {
+            CfgLocation loc = locate(sselp->fromp());
+            if (!loc.m_refp || !loc.m_exact) return loc;
+            loc.m_exact = false;
+            const AstStructDType* const sdtypep
+                = VN_CAST(sselp->fromp()->dtypep()->skipRefp(), StructDType);
+            if (!sdtypep || sdtypep->packed()) return loc;
+            size(sdtypep);  // Computes the members
+            const auto& members = m_members[sdtypep];
+            const auto it = members.find(sselp->name());
+            if (it == members.end()) return loc;
+            loc.m_lo += it->second.first;
+            loc.m_hi = loc.m_lo + it->second.second;
+            loc.m_exact = true;
+            return loc;
+        }
+        return {};
+    }
+};
+
+//######################################################################
+// Visitor calling a function with the bits each variable reference under a node refers to
+
+class CfgLiveVariablesRefVisitor final : public VNVisitorConst {
+    CfgBitSpaces& m_bitSpaces;  // Bit spaces of the data types
+    const std::function<void(const CfgLocation&)>& m_f;  // Function to call
+
+    // The indices of the selects referring to a variable are read
+    void iterateIndices(AstNodeExpr* nodep) {
+        if (AstSel* const selp = VN_CAST(nodep, Sel)) {
+            iterateConst(selp->lsbp());
+            iterateIndices(selp->fromp());
+        } else if (AstArraySel* const aselp = VN_CAST(nodep, ArraySel)) {
+            iterateConst(aselp->bitp());
+            iterateIndices(aselp->fromp());
+        } else if (AstStructSel* const sselp = VN_CAST(nodep, StructSel)) {
+            iterateIndices(sselp->fromp());
+        }
+    }
+
+    // VISITORS
+    void visit(AstNodeExpr* nodep) override {
+        const CfgLocation loc = m_bitSpaces.locate(nodep);
+        if (!loc.m_refp) {
+            iterateChildrenConst(nodep);
+            return;
+        }
+        m_f(loc);
+        iterateIndices(nodep);
+    }
+    void visit(AstNode* nodep) override { iterateChildrenConst(nodep); }
+
+public:
+    CfgLiveVariablesRefVisitor(AstNode* nodep, CfgBitSpaces& bitSpaces,
+                               const std::function<void(const CfgLocation&)>& f)
+        : m_bitSpaces{bitSpaces}
+        , m_f{f} {
+        iterateConstNull(nodep);
+    }
+};
+
+//######################################################################
+// The liveness analysis
+
 class CfgLiveVariables final : VNVisitorConst {
+    // TYPES
+    // Bits of some variables, without empty sets
+    using VarBits = std::unordered_map<AstVarScope*, CfgBits>;
+
     // State associted with each basic block
     struct BlockState final {
-        // Variables used in block, before a complete assignment in the same block
-        std::unordered_set<AstVarScope*> m_gen;
-        // Variables that are assigned a complete value in the basic block
-        std::unordered_set<AstVarScope*> m_kill;
-        std::unordered_set<AstVarScope*> m_liveIn;  // Variables live on entry to the block
-        std::unordered_set<AstVarScope*> m_liveOut;  // Variables live on exit from the block
-        bool m_isOnWorkList = false;  // Block is on work list
-        bool m_wasProcessed = false;  // Already processed at least once
+        VarBits m_gen;  // Bits read in the block before being assigned in it
+        VarBits m_kill;  // Bits assigned whenever the block executes
+        VarBits m_liveIn;  // Bits live on entry to the block
+        VarBits m_liveOut;  // Bits live on exit from the block
     };
 
     // STATE
@@ -47,61 +259,37 @@ class CfgLiveVariables final : VNVisitorConst {
     // State for each block
     CfgBlockMap<BlockState> m_blockState{m_cfg.makeBlockMap<BlockState>()};
     BlockState* m_currp = nullptr;  // State of current block being analysed
-    bool m_abort = false;  // Abort analysis - unhandled construct
+    CfgBitSpaces m_bitSpaces;  // Bit spaces of the data types
 
     // METHODS
 
-    static bool isPacked(const AstVarScope* vscp) {
-        AstNodeDType* const dtypep = vscp->dtypep()->skipRefp();
-        if (const AstBasicDType* const typep = VN_CAST(dtypep, BasicDType)) {
-            return typep->keyword().isIntNumeric();
+    // Account for the reads under the given node
+    void references(AstNode* nodep) {
+        const std::function<void(const CfgLocation&)> f = [this](const CfgLocation& loc) {
+            if (!loc.m_refp->access().isReadOrRW()) return;
+            AstVarScope* const vscp = loc.m_refp->varScopep();
+            // Read bits are live, unless assigned earlier in the block
+            CfgBits bits{loc.m_lo, loc.m_hi};
+            const auto it = m_currp->m_kill.find(vscp);
+            if (it != m_currp->m_kill.end()) bits.remove(it->second);
+            if (!bits.empty()) m_currp->m_gen[vscp].add(bits);
+        };
+        CfgLiveVariablesRefVisitor{nodep, m_bitSpaces, f};
+    }
+
+    // Kill the bits the given assignment target definitely writes
+    void assigned(AstNodeExpr* lhsp) {
+        if (AstConcat* const catp = VN_CAST(lhsp, Concat)) {
+            assigned(catp->lhsp());
+            assigned(catp->rhsp());
+            return;
         }
-        if (VN_IS(dtypep, PackArrayDType)) return true;
-        if (const AstNodeUOrStructDType* const typep = VN_CAST(dtypep, NodeUOrStructDType)) {
-            return typep->packed();
-        }
-        return false;
-    }
-
-    void updateGen(AstNode* nodep) {
-        UASSERT_OBJ(!m_abort, nodep, "Doing useless work");
-        m_abort = nodep->exists([&](const AstVarRef* refp) {
-            // Only care about reads
-            if (refp->access().isWriteOnly()) return false;
-            // Grab referenced variable
-            AstVarScope* const vscp = refp->varScopep();
-            // Add to gen set, if not killed - assume whole variable read
-            if (m_currp->m_kill.count(vscp)) return false;
-            m_currp->m_gen.emplace(vscp);
-            return false;
-        });
-    }
-
-    void updateKill(AstNode* nodep) {
-        UASSERT_OBJ(!m_abort, nodep, "Doing useless work");
-        m_abort = nodep->exists([&](const AstVarRef* refp) {
-            // Only care about writes
-            if (refp->access().isReadOnly()) return false;
-            // Grab referenced variable
-            AstVarScope* const vscp = refp->varScopep();
-            // Safety case: bail on variables with unusual semantics
-            if (vscp->varp()->ignoreSchedWrite()) return true;
-            // If not a packed variable, assume it's not a whole update, don't add to kill set
-            if (!isPacked(vscp)) return false;
-            // If packed, and updated partially, don't add to kill set
-            if (refp->backp()->nextp() != refp && VN_IS(refp->abovep(), Sel)) return false;
-            // Whole variable is writen, add to kill set
-            m_currp->m_kill.emplace(vscp);
-            return false;
-        });
-    }
-
-    void single(AstNode* nodep) {
-        // Assume all reads hapen before any writes
-        if (m_abort) return;
-        updateGen(nodep);
-        if (m_abort) return;
-        updateKill(nodep);
+        const CfgLocation loc = m_bitSpaces.locate(lhsp);
+        if (!loc.m_refp || !loc.m_exact) return;
+        AstVarScope* const vscp = loc.m_refp->varScopep();
+        // Writes of these do not count
+        if (vscp->varp()->ignoreSchedWrite()) return;
+        m_currp->m_kill[vscp].add(CfgBits{loc.m_lo, loc.m_hi});
     }
 
     // Apply transfer function of block, return true if changed
@@ -109,10 +297,12 @@ class CfgLiveVariables final : VNVisitorConst {
         BlockState& state = m_blockState[bb];
 
         // liveIn = gen union (liveOut - kill)
-        std::unordered_set<AstVarScope*> liveIn = state.m_gen;
-        for (AstVarScope* const varp : state.m_liveOut) {
-            if (state.m_kill.count(varp)) continue;
-            liveIn.insert(varp);
+        VarBits liveIn = state.m_gen;
+        for (const auto& pair : state.m_liveOut) {
+            CfgBits bits = pair.second;
+            const auto it = state.m_kill.find(pair.first);
+            if (it != state.m_kill.end()) bits.remove(it->second);
+            if (!bits.empty()) liveIn[pair.first].add(bits);
         }
         if (liveIn == state.m_liveIn) return false;
         std::swap(liveIn, state.m_liveIn);
@@ -120,23 +310,78 @@ class CfgLiveVariables final : VNVisitorConst {
     }
 
     // VISIT
-    void visit(AstNode* nodep) override {  //
-        UASSERT_OBJ(!m_abort, nodep, "Repeat traversal after abort");
-        m_abort = true;
-        UINFO(9, "Unhandled AstNode type " << nodep->typeName());
+
+    // Only statements are visited
+    void visit(AstNode* nodep) override {
+        nodep->v3fatalSrc("Non-statement node in CFG liveness: " << nodep->typeName());
     }
 
-    void visit(AstAssign* nodep) override { single(nodep); }
-    void visit(AstAssignW* nodep) override { single(nodep); }
-    void visit(AstDisplay* nodep) override { single(nodep); }
-    void visit(AstFinish* nodep) override { single(nodep); }
-    void visit(AstFinishFork* nodep) override { single(nodep); }
-    void visit(AstStmtExpr* nodep) override { single(nodep); }
-    void visit(AstStop* nodep) override { single(nodep); }
+    // Every statement in a basic block is handled explicitly below
+    void visit(AstNodeStmt* nodep) override {
+        nodep->v3fatalSrc("Unhandled statement in CFG liveness: " << nodep->typeName());
+    }
+
+    // Assignments, reading before writing
+    void visit(AstAssign* nodep) override {
+        references(nodep);
+        assigned(nodep->lhsp());
+    }
+    void visit(AstAssignW* nodep) override {
+        references(nodep);
+        assigned(nodep->lhsp());
+    }
+
+    // Calls, output arguments are assigned on return (IEEE 1800-2023 13.5.1)
+    void visit(AstStmtExpr* nodep) override {
+        references(nodep);
+        AstNodeCCall* const callp = VN_CAST(nodep->exprp(), NodeCCall);
+        if (!callp) return;
+        for (AstNodeExpr* const argp : callp->argspList()) {
+            const AstVarRef* const refp = VN_CAST(argp, VarRef);
+            if (refp && refp->access().isWriteOnly()) assigned(argp);
+        }
+    }
+
+    // Statements reading everything they reference, and definitely writing nothing
+    void visit(AstAssignDly* nodep) override { references(nodep); }
+    void visit(AstCStmt* nodep) override { references(nodep); }
+    void visit(AstCStmtUser* nodep) override { references(nodep); }
+    void visit(AstCoverInc* nodep) override { references(nodep); }
+    void visit(AstDeferredAssertFlush* nodep) override { references(nodep); }
+    void visit(AstDisableFork* nodep) override { references(nodep); }
+    void visit(AstDisplay* nodep) override { references(nodep); }
+    void visit(AstDumpCtl* nodep) override { references(nodep); }
+    void visit(AstFClose* nodep) override { references(nodep); }
+    void visit(AstFFlush* nodep) override { references(nodep); }
+    void visit(AstFinish* nodep) override { references(nodep); }
+    void visit(AstFinishFork* nodep) override { references(nodep); }
+    void visit(AstFireEvent* nodep) override { references(nodep); }
+    void visit(AstFork* nodep) override { references(nodep); }
+    void visit(AstMonitorOff* nodep) override { references(nodep); }
+    void visit(AstNodeReadWriteMem* nodep) override { references(nodep); }
+    void visit(AstPrintTimeScale* nodep) override { references(nodep); }
+    void visit(AstSFormat* nodep) override { references(nodep); }
+    void visit(AstStackTraceT* nodep) override { references(nodep); }
+    void visit(AstStop* nodep) override { references(nodep); }
+    void visit(AstSystemT* nodep) override { references(nodep); }
+    void visit(AstTimeFormat* nodep) override { references(nodep); }
+    void visit(AstWaitFork* nodep) override { references(nodep); }
 
     // Only the condition check belongs to the terminated basic block
-    void visit(AstIf* nodep) override { single(nodep->condp()); }
-    void visit(AstLoopTest* nodep) override { single(nodep->condp()); }
+    void visit(AstIf* nodep) override { references(nodep->condp()); }
+    void visit(AstLoopTest* nodep) override { references(nodep->condp()); }
+
+    // Only the timing control belongs to the basic block, the statements under it follow it
+    void visit(AstDelay* nodep) override {
+        references(nodep->lhsp());
+        references(nodep->rhsp());
+        references(nodep->throughoutp());
+    }
+    void visit(AstEventControl* nodep) override {
+        references(nodep->sentreep());
+        references(nodep->countp());
+    }
+    void visit(AstWait* nodep) override { references(nodep->condp()); }
 
     // CONSTRUCTOR
     explicit CfgLiveVariables(const CfgGraph& cfg)
@@ -146,62 +391,49 @@ class CfgLiveVariables final : VNVisitorConst {
             const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
             VL_RESTORER(m_currp);
             m_currp = &m_blockState[bb];
-            for (AstNode* const stmtp : bb.stmtps()) {
-                iterateConst(stmtp);
-                if (m_abort) return;
-            }
+            for (AstNode* const stmtp : bb.stmtps()) iterateConst(stmtp);
         }
 
-        // Perform the flow analysis
-        std::deque<const CfgBlock*> workList;
-        const auto enqueue = [&](const CfgBlock& bb) {
-            BlockState& state = m_blockState[bb];
-            if (state.m_isOnWorkList) return;
-            state.m_isOnWorkList = true;
-            workList.emplace_back(&bb);
-        };
-
-        enqueue(cfg.exit());
-
-        while (!workList.empty()) {
-            const CfgBlock* const currp = workList.front();
-            workList.pop_front();
-            BlockState& state = m_blockState[*currp];
-            state.m_isOnWorkList = false;
-
-            // Compute meet (liveOut = union liveIn of successors)
-            currp->forEachSuccessor([&](const CfgBlock& bb) {
-                auto& liveIn = m_blockState[bb].m_liveIn;
-                state.m_liveOut.insert(liveIn.begin(), liveIn.end());
-            });
-
-            // Apply transfer function of block
-            const bool changed = transfer(*currp);
-            // Enqueue predecessors
-            if (changed || !state.m_wasProcessed) currp->forEachPredecessor(enqueue);
-            // Mark as done with first visit
-            state.m_wasProcessed = true;
+        // Perform the flow analysis. Blocks are stored in reverse post-order, so visiting them
+        // backwards computes each block after its successors, unless there is a loop, in which
+        // case repeat until nothing changes.
+        const bool containsLoop = cfg.containsLoop();
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (const V3GraphVertex& vtx : vlstd::reverse_view(cfg.vertices())) {
+                const CfgBlock& bb = static_cast<const CfgBlock&>(vtx);
+                BlockState& state = m_blockState[bb];
+                // Compute meet (liveOut = union liveIn of successors)
+                bb.forEachSuccessor([&](const CfgBlock& succ) {
+                    for (const auto& pair : m_blockState[succ].m_liveIn) {
+                        state.m_liveOut[pair.first].add(pair.second);
+                    }
+                });
+                // Apply transfer function of block
+                if (transfer(bb)) changed = true;
+            }
+            if (!containsLoop) break;
         }
     }
 
 public:
-    static std::unique_ptr<std::vector<AstVarScope*>> apply(const CfgGraph& cfg) {
+    static std::vector<AstVarScope*> apply(const CfgGraph& cfg) {
         CfgLiveVariables analysis{cfg};
-        // If failed, return nullptr
-        if (analysis.m_abort) return nullptr;
         // Gather variables live in to the entry block
-        const std::unordered_set<AstVarScope*>& lin = analysis.m_blockState[cfg.enter()].m_liveIn;
-        std::vector<AstVarScope*>* const resultp
-            = new std::vector<AstVarScope*>{lin.begin(), lin.end()};
+        const VarBits& lin = analysis.m_blockState[cfg.enter()].m_liveIn;
+        std::vector<AstVarScope*> result;
+        result.reserve(lin.size());
+        for (const auto& pair : lin) result.emplace_back(pair.first);
         // Sort for stability
-        std::stable_sort(resultp->begin(), resultp->end(),
-                         [](AstVarScope* ap, AstVarScope* bp) {  //
-                             return ap->name() < bp->name();
-                         });
-        return std::unique_ptr<std::vector<AstVarScope*>>{resultp};
+        std::stable_sort(result.begin(), result.end(), [](AstVarScope* ap, AstVarScope* bp) {  //
+            return ap->name() < bp->name();
+        });
+        return result;
     }
 };
 
-std::unique_ptr<std::vector<AstVarScope*>> V3Cfg::liveVarScopes(const CfgGraph& cfg) {
+}  // namespace
+
+std::vector<AstVarScope*> V3Cfg::liveVarScopes(const CfgGraph& cfg) {
     return CfgLiveVariables::apply(cfg);
 }

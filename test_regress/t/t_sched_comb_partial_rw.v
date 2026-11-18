@@ -27,7 +27,9 @@ module t;
     end
   end
 
+  // verilator lint_off UNOPTFLAT
   logic [8:0] p;
+  // verilator lint_on UNOPTFLAT
   assign p[8] = ^crc[3:0];
   always_comb begin
     p[7:0] = '0;
