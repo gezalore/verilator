@@ -2605,6 +2605,297 @@ bool AstNodeBiop::isPure() {
     if (!m_purity.isCached()) m_purity.set(getPurityRecurse());
     return m_purity.get();
 }
+bool AstNodeBiop::doubleFlavor() const {
+    switch (subtype()) {
+    case Subtype::AddD:
+    case Subtype::Atan2D:
+    case Subtype::DivD:
+    case Subtype::EqD:
+    case Subtype::GtD:
+    case Subtype::GteD:
+    case Subtype::HypotD:
+    case Subtype::LtD:
+    case Subtype::LteD:
+    case Subtype::MulD:
+    case Subtype::NeqD:
+    case Subtype::PowD:
+    case Subtype::SubD:  //
+        return true;
+    case Subtype::Add:
+    case Subtype::And:
+    case Subtype::ArraySel:
+    case Subtype::AssocSel:
+    case Subtype::BufIf1:
+    case Subtype::CastDynamic:
+    case Subtype::CompareNN:
+    case Subtype::Concat:
+    case Subtype::ConcatN:
+    case Subtype::DistChiSquare:
+    case Subtype::DistExponential:
+    case Subtype::DistPoisson:
+    case Subtype::DistT:
+    case Subtype::Div:
+    case Subtype::DivS:
+    case Subtype::DynArraySel:
+    case Subtype::Eq:
+    case Subtype::EqCase:
+    case Subtype::EqN:
+    case Subtype::EqT:
+    case Subtype::EqWild:
+    case Subtype::FGetS:
+    case Subtype::FUngetC:
+    case Subtype::GetcN:
+    case Subtype::GetcRefN:
+    case Subtype::Gt:
+    case Subtype::GtN:
+    case Subtype::GtS:
+    case Subtype::Gte:
+    case Subtype::GteN:
+    case Subtype::GteS:
+    case Subtype::LogAnd:
+    case Subtype::LogEq:
+    case Subtype::LogIf:
+    case Subtype::LogOr:
+    case Subtype::Lt:
+    case Subtype::LtN:
+    case Subtype::LtS:
+    case Subtype::Lte:
+    case Subtype::LteN:
+    case Subtype::LteS:
+    case Subtype::ModDiv:
+    case Subtype::ModDivS:
+    case Subtype::Mul:
+    case Subtype::MulS:
+    case Subtype::Neq:
+    case Subtype::NeqCase:
+    case Subtype::NeqN:
+    case Subtype::NeqT:
+    case Subtype::NeqWild:
+    case Subtype::Or:
+    case Subtype::Pow:
+    case Subtype::PowSS:
+    case Subtype::PowSU:
+    case Subtype::PowUS:
+    case Subtype::QueueSel:
+    case Subtype::Replicate:
+    case Subtype::ReplicateN:
+    case Subtype::SAnd:
+    case Subtype::SIntersect:
+    case Subtype::SOr:
+    case Subtype::SThroughout:
+    case Subtype::SWithin:
+    case Subtype::Sel:
+    case Subtype::ShiftL:
+    case Subtype::ShiftLOvr:
+    case Subtype::ShiftR:
+    case Subtype::ShiftROvr:
+    case Subtype::ShiftRS:
+    case Subtype::ShiftRSOvr:
+    case Subtype::StreamL:
+    case Subtype::StreamR:
+    case Subtype::Sub:
+    case Subtype::URandomRange:
+    case Subtype::WildcardSel:
+    case Subtype::WordSel:
+    case Subtype::Xor:  //
+        return false;
+    }
+    VL_UNREACHABLE;
+}
+bool AstNodeBiop::signedFlavor() const {
+    switch (subtype()) {
+    case Subtype::DivS:
+    case Subtype::GtS:
+    case Subtype::GteS:
+    case Subtype::LtS:
+    case Subtype::LteS:
+    case Subtype::ModDivS:
+    case Subtype::MulS:
+    case Subtype::PowSS:
+    case Subtype::PowSU:
+    case Subtype::PowUS:
+    case Subtype::ShiftRS:
+    case Subtype::ShiftRSOvr:  //
+        return true;
+    case Subtype::Add:
+    case Subtype::AddD:
+    case Subtype::And:
+    case Subtype::ArraySel:
+    case Subtype::AssocSel:
+    case Subtype::Atan2D:
+    case Subtype::BufIf1:
+    case Subtype::CastDynamic:
+    case Subtype::CompareNN:
+    case Subtype::Concat:
+    case Subtype::ConcatN:
+    case Subtype::DistChiSquare:
+    case Subtype::DistExponential:
+    case Subtype::DistPoisson:
+    case Subtype::DistT:
+    case Subtype::Div:
+    case Subtype::DivD:
+    case Subtype::DynArraySel:
+    case Subtype::Eq:
+    case Subtype::EqCase:
+    case Subtype::EqD:
+    case Subtype::EqN:
+    case Subtype::EqT:
+    case Subtype::EqWild:
+    case Subtype::FGetS:
+    case Subtype::FUngetC:
+    case Subtype::GetcN:
+    case Subtype::GetcRefN:
+    case Subtype::Gt:
+    case Subtype::GtD:
+    case Subtype::GtN:
+    case Subtype::Gte:
+    case Subtype::GteD:
+    case Subtype::GteN:
+    case Subtype::HypotD:
+    case Subtype::LogAnd:
+    case Subtype::LogEq:
+    case Subtype::LogIf:
+    case Subtype::LogOr:
+    case Subtype::Lt:
+    case Subtype::LtD:
+    case Subtype::LtN:
+    case Subtype::Lte:
+    case Subtype::LteD:
+    case Subtype::LteN:
+    case Subtype::ModDiv:
+    case Subtype::Mul:
+    case Subtype::MulD:
+    case Subtype::Neq:
+    case Subtype::NeqCase:
+    case Subtype::NeqD:
+    case Subtype::NeqN:
+    case Subtype::NeqT:
+    case Subtype::NeqWild:
+    case Subtype::Or:
+    case Subtype::Pow:
+    case Subtype::PowD:
+    case Subtype::QueueSel:
+    case Subtype::Replicate:
+    case Subtype::ReplicateN:
+    case Subtype::SAnd:
+    case Subtype::SIntersect:
+    case Subtype::SOr:
+    case Subtype::SThroughout:
+    case Subtype::SWithin:
+    case Subtype::Sel:
+    case Subtype::ShiftL:
+    case Subtype::ShiftLOvr:
+    case Subtype::ShiftR:
+    case Subtype::ShiftROvr:
+    case Subtype::StreamL:
+    case Subtype::StreamR:
+    case Subtype::Sub:
+    case Subtype::SubD:
+    case Subtype::URandomRange:
+    case Subtype::WildcardSel:
+    case Subtype::WordSel:
+    case Subtype::Xor:  //
+        return false;
+    }
+    VL_UNREACHABLE;
+}
+bool AstNodeBiop::stringFlavor() const {
+    switch (subtype()) {
+    case Subtype::ConcatN:
+    case Subtype::EqN:
+    case Subtype::GtN:
+    case Subtype::GteN:
+    case Subtype::LtN:
+    case Subtype::LteN:
+    case Subtype::NeqN:
+    case Subtype::ReplicateN:  //
+        return true;
+    case Subtype::Add:
+    case Subtype::AddD:
+    case Subtype::And:
+    case Subtype::ArraySel:
+    case Subtype::AssocSel:
+    case Subtype::Atan2D:
+    case Subtype::BufIf1:
+    case Subtype::CastDynamic:
+    case Subtype::CompareNN:
+    case Subtype::Concat:
+    case Subtype::DistChiSquare:
+    case Subtype::DistExponential:
+    case Subtype::DistPoisson:
+    case Subtype::DistT:
+    case Subtype::Div:
+    case Subtype::DivD:
+    case Subtype::DivS:
+    case Subtype::DynArraySel:
+    case Subtype::Eq:
+    case Subtype::EqCase:
+    case Subtype::EqD:
+    case Subtype::EqT:
+    case Subtype::EqWild:
+    case Subtype::FGetS:
+    case Subtype::FUngetC:
+    case Subtype::GetcN:
+    case Subtype::GetcRefN:
+    case Subtype::Gt:
+    case Subtype::GtD:
+    case Subtype::GtS:
+    case Subtype::Gte:
+    case Subtype::GteD:
+    case Subtype::GteS:
+    case Subtype::HypotD:
+    case Subtype::LogAnd:
+    case Subtype::LogEq:
+    case Subtype::LogIf:
+    case Subtype::LogOr:
+    case Subtype::Lt:
+    case Subtype::LtD:
+    case Subtype::LtS:
+    case Subtype::Lte:
+    case Subtype::LteD:
+    case Subtype::LteS:
+    case Subtype::ModDiv:
+    case Subtype::ModDivS:
+    case Subtype::Mul:
+    case Subtype::MulD:
+    case Subtype::MulS:
+    case Subtype::Neq:
+    case Subtype::NeqCase:
+    case Subtype::NeqD:
+    case Subtype::NeqT:
+    case Subtype::NeqWild:
+    case Subtype::Or:
+    case Subtype::Pow:
+    case Subtype::PowD:
+    case Subtype::PowSS:
+    case Subtype::PowSU:
+    case Subtype::PowUS:
+    case Subtype::QueueSel:
+    case Subtype::Replicate:
+    case Subtype::SAnd:
+    case Subtype::SIntersect:
+    case Subtype::SOr:
+    case Subtype::SThroughout:
+    case Subtype::SWithin:
+    case Subtype::Sel:
+    case Subtype::ShiftL:
+    case Subtype::ShiftLOvr:
+    case Subtype::ShiftR:
+    case Subtype::ShiftROvr:
+    case Subtype::ShiftRS:
+    case Subtype::ShiftRSOvr:
+    case Subtype::StreamL:
+    case Subtype::StreamR:
+    case Subtype::Sub:
+    case Subtype::SubD:
+    case Subtype::URandomRange:
+    case Subtype::WildcardSel:
+    case Subtype::WordSel:
+    case Subtype::Xor:  //
+        return false;
+    }
+    VL_UNREACHABLE;
+}
 void AstNodeBlock::dump(std::ostream& str) const {
     Super::dump(str);
     if (unnamed()) str << " [UNNAMED]";
@@ -3621,6 +3912,73 @@ void AstNodeUniop::dumpJson(std::ostream& str) const { dumpJsonGen(str); }
 bool AstNodeUniop::isPure() {
     if (!m_purity.isCached()) m_purity.set(lhsp()->isPure());
     return m_purity.get();
+}
+bool AstNodeUniop::doubleFlavor() const {
+    switch (subtype()) {
+    case Subtype::AcosD:
+    case Subtype::AcoshD:
+    case Subtype::AsinD:
+    case Subtype::AsinhD:
+    case Subtype::AtanD:
+    case Subtype::AtanhD:
+    case Subtype::CeilD:
+    case Subtype::CosD:
+    case Subtype::CoshD:
+    case Subtype::ExpD:
+    case Subtype::FloorD:
+    case Subtype::Log10D:
+    case Subtype::LogD:
+    case Subtype::NegateD:
+    case Subtype::SinD:
+    case Subtype::SinhD:
+    case Subtype::SqrtD:
+    case Subtype::TanD:
+    case Subtype::TanhD:  //
+        return true;
+    case Subtype::AtoN:
+    case Subtype::BitsToRealD:
+    case Subtype::CCast:
+    case Subtype::CLog2:
+    case Subtype::CastWrap:
+    case Subtype::CountOnes:
+    case Subtype::CvtPackString:
+    case Subtype::Extend:
+    case Subtype::ExtendS:
+    case Subtype::FEof:
+    case Subtype::FGetC:
+    case Subtype::ISToRD:
+    case Subtype::IToRD:
+    case Subtype::IsUnbounded:
+    case Subtype::IsUnknown:
+    case Subtype::LenN:
+    case Subtype::LogNot:
+    case Subtype::MostSetBitP1:
+    case Subtype::NToI:
+    case Subtype::Negate:
+    case Subtype::Not:
+    case Subtype::NullCheck:
+    case Subtype::OneHot:
+    case Subtype::OneHot0:
+    case Subtype::PostDec:
+    case Subtype::PostInc:
+    case Subtype::PreDec:
+    case Subtype::PreInc:
+    case Subtype::RToIRoundS:
+    case Subtype::RToIS:
+    case Subtype::RealToBits:
+    case Subtype::RedAnd:
+    case Subtype::RedOr:
+    case Subtype::RedXor:
+    case Subtype::ResizeLValue:
+    case Subtype::Signed:
+    case Subtype::TimeImport:
+    case Subtype::ToLowerN:
+    case Subtype::ToStringN:
+    case Subtype::ToUpperN:
+    case Subtype::Unsigned:  //
+        return false;
+    }
+    VL_UNREACHABLE;
 }
 void AstNodeVarRef::dump(std::ostream& str) const {
     Super::dump(str);

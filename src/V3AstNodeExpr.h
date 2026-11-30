@@ -126,10 +126,10 @@ public:
     // METHODS
     // Set out to evaluation of a AstConst'ed
     virtual void numberOperate(V3Number& out, const V3Number& lhs, const V3Number& rhs) = 0;
-    virtual bool doubleFlavor() const { return false; }  // D flavor of nodes with both flavors?
+    bool doubleFlavor() const;  // D flavor of nodes with both flavors?
     // Signed flavor of nodes with both flavors?
-    virtual bool signedFlavor() const { return false; }
-    virtual bool stringFlavor() const { return false; }  // N flavor of nodes with both flavors?
+    bool signedFlavor() const;
+    bool stringFlavor() const;  // N flavor of nodes with both flavors?
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
@@ -203,7 +203,6 @@ public:
     ASTGEN_MEMBERS_AstNodeSystemBiopD;
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstNodeCCall VL_NOT_FINAL : public AstNodeExpr {
     // A call of a C++ function, perhaps a AstCFunc or perhaps globally named
@@ -475,7 +474,7 @@ public:
     void dumpJson(std::ostream& str) const override;
     // Set out to evaluation of a AstConst'ed lhs
     virtual void numberOperate(V3Number& out, const V3Number& lhs) = 0;
-    virtual bool doubleFlavor() const { return false; }  // D flavor of nodes with both flavors?
+    bool doubleFlavor() const;  // D flavor of nodes with both flavors?
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
@@ -490,7 +489,6 @@ public:
     ASTGEN_MEMBERS_AstNodeSystemUniopD;
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstNodeVarRef VL_NOT_FINAL : public AstNodeExpr {
     // An AstVarRef or AstVarXRef
@@ -3104,7 +3102,6 @@ public:
     }
     string emitC() override { return "VL_CONCATN_NNN(%li, %ri)"; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstDiv final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3137,7 +3134,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "/"; }
     int instrCount() const override { return INSTR_COUNT_DBL_DIV; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstDivS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3155,7 +3151,6 @@ public:
     string emitSMT() const override { return "(bvsdiv %l %r)"; }
     bool emitCheckMaxWords() override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
-    bool signedFlavor() const override { return true; }
 };
 class AstEqWild final : public AstNodeBiop {
     // Note wildcard operator rhs differs from lhs
@@ -3290,7 +3285,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">"; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstGtN final : public AstNodeBiop {
 public:
@@ -3306,7 +3300,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">"; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstGtS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3323,7 +3316,6 @@ public:
     string emitC() override { return "VL_GTS_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvsgt %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool signedFlavor() const override { return true; }
 };
 class AstGte final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3355,7 +3347,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">="; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstGteN final : public AstNodeBiop {
 public:
@@ -3371,7 +3362,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">="; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstGteS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3388,7 +3378,6 @@ public:
     string emitC() override { return "VL_GTES_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvsge %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool signedFlavor() const override { return true; }
 };
 class AstLogAnd final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3471,7 +3460,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<"; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstLtN final : public AstNodeBiop {
 public:
@@ -3487,7 +3475,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<"; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstLtS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3504,7 +3491,6 @@ public:
     string emitC() override { return "VL_LTS_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvslt %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool signedFlavor() const override { return true; }
 };
 class AstLte final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3536,7 +3522,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<="; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstLteN final : public AstNodeBiop {
 public:
@@ -3552,7 +3537,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<="; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstLteS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3569,7 +3553,6 @@ public:
     string emitC() override { return "VL_LTES_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvsle %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool signedFlavor() const override { return true; }
 };
 class AstModDiv final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3604,7 +3587,6 @@ public:
     string emitSMT() const override { return "(bvsmod %l %r)"; }
     bool emitCheckMaxWords() override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
-    bool signedFlavor() const override { return true; }
 };
 class AstNeqWild final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3663,7 +3645,6 @@ public:
     string emitVerilog() override { return "%k(%l %f** %r)"; }
     string emitC() override { return "pow(%li,%ri)"; }
     int instrCount() const override { return INSTR_COUNT_DBL_DIV * 5; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstPowSS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3680,7 +3661,6 @@ public:
     string emitC() override { return "VL_POWSS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri, 1,1)"; }
     bool emitCheckMaxWords() override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
-    bool signedFlavor() const override { return true; }
 };
 class AstPowSU final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3697,7 +3677,6 @@ public:
     string emitC() override { return "VL_POWSS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri, 1,0)"; }
     bool emitCheckMaxWords() override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
-    bool signedFlavor() const override { return true; }
 };
 class AstPowUS final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3714,7 +3693,6 @@ public:
     string emitC() override { return "VL_POWSS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri, 0,1)"; }
     bool emitCheckMaxWords() override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
-    bool signedFlavor() const override { return true; }
 };
 class AstReplicate final : public AstNodeBiop {
     // Also used as a "Uniop" flavor of Concat, e.g. "{a}"
@@ -3764,7 +3742,6 @@ public:
     string emitVerilog() override { return "%f{%r{%k%l}}"; }
     string emitC() override { return "VL_REPLICATEN_NN%rq(%li, %ri)"; }
     int instrCount() const override { return widthInstrs() * 2; }
-    bool stringFlavor() const override { return true; }
 };
 class AstSAnd final : public AstNodeBiop {
     // Sequence 'and' (IEEE 1800-2023 16.9.5): both operand sequences must match.
@@ -4050,7 +4027,6 @@ public:
     string emitSMT() const override { return "(bvashr %l %r)"; }
     string emitC() override { return "VL_SHIFTRS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool signedFlavor() const override { return true; }
 };
 class AstShiftRSOvr final : public AstNodeBiop {
     // Shift right with sign extension, >>> operator, checks for an over shift and returns zeros
@@ -4077,7 +4053,6 @@ public:
     string emitVerilog() override { return "%k(%l %f>>> %r)"; }
     string emitC() override { return "VL_SHIFTRS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool signedFlavor() const override { return true; }
 };
 class AstSub final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -4109,7 +4084,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "-"; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstURandomRange final : public AstNodeBiop {
     // $urandom_range
@@ -4178,7 +4152,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "=="; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstEqN final : public AstNodeBiCom {
 public:
@@ -4194,7 +4167,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "=="; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstEqT final : public AstNodeBiCom {
     // Equal (==) for data types
@@ -4274,7 +4246,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "!="; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstNeqN final : public AstNodeBiCom {
 public:
@@ -4290,7 +4261,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "!="; }
     int instrCount() const override { return INSTR_COUNT_STR; }
-    bool stringFlavor() const override { return true; }
 };
 class AstNeqT final : public AstNodeBiCom {
     // Not-equal (!=) for data types
@@ -4338,7 +4308,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "+"; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstAnd final : public AstNodeBiComAsv {
     // @astgen makeDfgVertex
@@ -4388,7 +4357,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "*"; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstMulS final : public AstNodeBiComAsv {
     // @astgen makeDfgVertex
@@ -4407,7 +4375,6 @@ public:
     string emitSimpleOperator() override { return ""; }
     bool emitCheckMaxWords() override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
-    bool signedFlavor() const override { return true; }
 };
 class AstOr final : public AstNodeBiComAsv {
     // @astgen makeDfgVertex
@@ -5450,7 +5417,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "-"; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
-    bool doubleFlavor() const override { return true; }
 };
 class AstNot final : public AstNodeUniop {
     // @astgen makeDfgVertex
