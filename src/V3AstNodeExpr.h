@@ -60,7 +60,6 @@ public:
     virtual string emitSMT() const { return ""; };
     virtual string emitSimpleOperator() { return ""; }  // "" means not ok to use
     virtual bool emitCheckMaxWords() { return false; }  // Check VL_MULS_MAX_WORDS
-    virtual bool cleanOut() const = 0;  // True if output has extra upper bits zero
     // True for SVA multi-cycle sequence nodes (SExpr, SConsRep, etc.)
     virtual bool isMultiCycleSva() const { return false; }
     const AstNodeExpr* getVAccessTargetRecurse() const;
@@ -127,8 +126,6 @@ public:
     // METHODS
     // Set out to evaluation of a AstConst'ed
     virtual void numberOperate(V3Number& out, const V3Number& lhs, const V3Number& rhs) = 0;
-    virtual bool cleanLhs() const = 0;  // True if LHS must have extra upper bits zero
-    virtual bool cleanRhs() const = 0;  // True if RHS must have extra upper bits zero
     virtual bool doubleFlavor() const { return false; }  // D flavor of nodes with both flavors?
     // Signed flavor of nodes with both flavors?
     virtual bool signedFlavor() const { return false; }
@@ -166,9 +163,6 @@ public:
         dtypeSetInteger2State();
     }
     ASTGEN_MEMBERS_AstNodeDistBiop;
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
     bool isPure() override { return false; }  // Writes the seed
     int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
@@ -207,9 +201,6 @@ public:
         dtypeSetDouble();
     }
     ASTGEN_MEMBERS_AstNodeSystemBiopD;
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
     bool doubleFlavor() const override { return true; }
@@ -252,7 +243,6 @@ public:
     bool isUnlikely() const override { return m_funcp && m_funcp->isUnlikely(); }
     string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const final override { return true; }
     bool superReference() const { return m_superReference; }
     void superReference(bool flag) { m_superReference = flag; }
     bool mayEnqueueGlobalNBA() const { return m_mayEnqueueGlobalNBA; }
@@ -273,7 +263,6 @@ public:
     void dumpJson(std::ostream& str) const override;
     std::string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     std::string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const final override { return true; }
     int instrCount() const final override { return widthInstrs(); }
 };
 class AstNodeFTaskRef VL_NOT_FINAL : public AstNodeExpr {
@@ -338,7 +327,6 @@ public:
     }
     string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const final override { V3ERROR_NA_RETURN(true); }
 
 private:
     bool getPurityRecurse() const;
@@ -365,7 +353,6 @@ public:
 
     string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const final override { V3ERROR_NA_RETURN(true); }
     bool isPure() override;
     const char* broken() const override;
 
@@ -399,10 +386,6 @@ public:
     virtual void numberOperate(V3Number& out, const V3Number& lhs, const V3Number& rhs,
                                const V3Number& ths, const V3Number& fhs)
         = 0;
-    virtual bool cleanLhs() const = 0;  // True if LHS must have extra upper bits zero
-    virtual bool cleanRhs() const = 0;  // True if RHS must have extra upper bits zero
-    virtual bool cleanThs() const = 0;  // True if THS must have extra upper bits zero
-    virtual bool cleanFhs() const = 0;  // True if THS must have extra upper bits zero
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
@@ -447,9 +430,6 @@ public:
     virtual void numberOperate(V3Number& out, const V3Number& lhs, const V3Number& rhs,
                                const V3Number& ths)
         = 0;
-    virtual bool cleanLhs() const = 0;  // True if LHS must have extra upper bits zero
-    virtual bool cleanRhs() const = 0;  // True if RHS must have extra upper bits zero
-    virtual bool cleanThs() const = 0;  // True if THS must have extra upper bits zero
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
@@ -468,10 +448,6 @@ public:
         dtypeSetInteger2State();
     }
     ASTGEN_MEMBERS_AstNodeDistTriop;
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
-    bool cleanThs() const override { return false; }
     bool isSystemFunc() const override { return true; }
     bool isPure() override { return false; }  // Writes the seed
     int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
@@ -499,7 +475,6 @@ public:
     void dumpJson(std::ostream& str) const override;
     // Set out to evaluation of a AstConst'ed lhs
     virtual void numberOperate(V3Number& out, const V3Number& lhs) = 0;
-    virtual bool cleanLhs() const = 0;
     virtual bool doubleFlavor() const { return false; }  // D flavor of nodes with both flavors?
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
@@ -513,8 +488,6 @@ public:
         dtypeSetDouble();
     }
     ASTGEN_MEMBERS_AstNodeSystemUniopD;
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_DBL_TRIG; }
     bool doubleFlavor() const override { return true; }
@@ -697,7 +670,6 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     bool isMultiCycleSva() const override { return true; }
 };
 class AstAddrOfCFunc final : public AstNodeExpr {
@@ -718,7 +690,6 @@ public:
     void dump(std::ostream& str) const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     AstCFunc* funcp() const { return m_funcp; }
 };
 class AstAttrOf final : public AstNodeExpr {
@@ -743,7 +714,6 @@ public:
     void dumpJson(std::ostream& str = std::cout) const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstCExpr final : public AstNodeExpr {
     // C expression emitted into output, with some arbitrary nodes interspersed
@@ -775,7 +745,6 @@ public:
     // METHODS
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
-    bool cleanOut() const override { return true; }
     std::string emitC() override { V3ERROR_NA_RETURN(""); }
     std::string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     bool isGateOptimizable() const override { return m_pure; }
@@ -807,7 +776,6 @@ public:
     // METHODS
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
-    bool cleanOut() const override { return false; }
     std::string emitC() override { V3ERROR_NA_RETURN(""); }
     std::string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     bool isGateOptimizable() const override { return m_pure; }
@@ -844,7 +812,6 @@ public:
     }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     VCFunction function() const VL_MT_STABLE { return m_function; }
     void function(const VCFunction value) {
         m_function = value;
@@ -885,7 +852,6 @@ public:
     int instrCount() const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return m_method.isClean(); }
     bool usePtr() const { return m_usePtr; }
     void usePtr(bool flag) { m_usePtr = flag; }
     VCMethod method() const VL_MT_STABLE { return m_method; }
@@ -910,7 +876,6 @@ public:
     int instrCount() const override { return widthInstrs(); }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     const char* broken() const override {
         BROKEN_RTN(!VN_IS(backp(), NodeAssign));  // V3Emit* assumption
         return nullptr;
@@ -941,7 +906,6 @@ public:
     ASTGEN_MEMBERS_AstCast;
     string emitVerilog() override { return "((%d)'(%l))"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
     AstNodeDType* getChildDTypep() const override { return childDTypep(); }
     AstNodeDType* subDTypep() const VL_MT_STABLE { return dtypep() ? dtypep() : childDTypep(); }
 };
@@ -958,7 +922,6 @@ public:
     ASTGEN_MEMBERS_AstCastParse;
     string emitVerilog() override { return "((%d)'(%l))"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstCastSize final : public AstNodeExpr {
     // Cast to specific size; signed/twostate inherited from lower element per IEEE
@@ -973,7 +936,6 @@ public:
     ASTGEN_MEMBERS_AstCastSize;
     string emitVerilog() override { return "((%r)'(%l))"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstCellArrayRef final : public AstNodeExpr {
     // As-of-yet unlinkable reference into an array of cells
@@ -991,7 +953,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstCellRef final : public AstNodeExpr {
     // As-of-yet unlinkable reference into a cell
@@ -1011,7 +972,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstClassOrPackageRef final : public AstNodeExpr {
     // @astgen op1 := paramsp : List[AstPin]
@@ -1045,7 +1005,6 @@ public:
     }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstConst final : public AstNodeExpr {
     // A constant
@@ -1202,7 +1161,6 @@ public:
     uint64_t toUQuad() const { return num().toUQuad(); }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     bool sameNode(const AstNode* samep) const override {
@@ -1249,7 +1207,6 @@ public:
 
     string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const final override { V3ERROR_NA_RETURN(true); }
 };
 class AstCoverageControl final : public AstNodeExpr {
     // $coverage_control, replaced in V3Width
@@ -1272,7 +1229,6 @@ public:
     bool rootInstance() const { return m_rootInstance; }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstCvtArrayToArray final : public AstNodeExpr {
     // Copy/Cast from dynamic/unpacked types to dynamic/unpacked types
@@ -1307,7 +1263,6 @@ public:
     void dumpJson(std::ostream& str) const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool reverse() const { return m_reverse; }
     int blockSize() const { return m_blockSize; }
     int dstElementBits() const { return m_dstElementBits; }
@@ -1334,7 +1289,6 @@ public:
     void dumpJson(std::ostream& str) const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     int packedWidth() const { return m_packedWidth; }
 };
 class AstCvtArrayToString final : public AstNodeExpr {
@@ -1351,7 +1305,6 @@ public:
     ASTGEN_MEMBERS_AstCvtArrayToString;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstCvtPackedToArray final : public AstNodeExpr {
     // Cast from packed array to dynamic/unpacked queue data type
@@ -1367,7 +1320,6 @@ public:
     ASTGEN_MEMBERS_AstCvtPackedToArray;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstCvtQueueToUnpack final : public AstNodeExpr {
     // Copy a dynamic array or queue to a fixed-size unpacked array.
@@ -1385,7 +1337,6 @@ public:
     ASTGEN_MEMBERS_AstCvtQueueToUnpack;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstCvtStringToQueue final : public AstNodeExpr {
     // Cast from string to a dynamic array or queue of bytes
@@ -1401,7 +1352,6 @@ public:
     ASTGEN_MEMBERS_AstCvtStringToQueue;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstCvtUnpackToQueue final : public AstNodeExpr {
     // Cast from unpacked array to dynamic/unpacked queue data type
@@ -1417,7 +1367,6 @@ public:
     ASTGEN_MEMBERS_AstCvtUnpackToQueue;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { return "VL_CVT_UNPACK_TO_Q(%P, %li)"; }
-    bool cleanOut() const override { return true; }
 };
 class AstCvtUnpackToUnpack final : public AstNodeExpr {
     // Convert an unpacked array to one with the same shape but different ascending/descending
@@ -1437,7 +1386,6 @@ public:
     ASTGEN_MEMBERS_AstCvtUnpackToUnpack;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstDist final : public AstNodeExpr {
     // @astgen op1 := exprp : AstNodeExpr
@@ -1452,7 +1400,6 @@ public:
     ASTGEN_MEMBERS_AstDist;
     string emitVerilog() override { return "%l dist { %r }"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }  // NA
 };
 class AstDot final : public AstNodeExpr {
     // A dot separating paths in an AstVarXRef, AstFuncRef or AstTaskRef
@@ -1481,7 +1428,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstEmptyQueue final : public AstNodeExpr {
 public:
@@ -1491,7 +1437,6 @@ public:
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitVerilog() override { return "{}"; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    bool cleanOut() const override { return true; }
 };
 class AstEnumItemRef final : public AstNodeExpr {
     // @astgen ptr := m_itemp : Optional[AstEnumItem]  // [AfterLink] Pointer to item
@@ -1526,7 +1471,6 @@ public:
     void containsGenBlock(const bool flag) { m_containsGenBlock = flag; }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     AstNodeModule* classOrPackagep() const { return m_classOrPackagep; }
     void classOrPackagep(AstNodeModule* nodep) { m_classOrPackagep = nodep; }
 };
@@ -1551,7 +1495,6 @@ public:
     void dumpJson(std::ostream& str) const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     bool isStrong() const { return m_isStrong; }
     string verilogKwd() const override { return isStrong() ? "s_eventually" : "eventually"; }
 };
@@ -1572,7 +1515,6 @@ public:
     // METHODS
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isPure() override;
     bool sameNode(const AstNode*) const override { return true; }
 };
@@ -1591,7 +1533,6 @@ public:
     ASTGEN_MEMBERS_AstFError;
     string emitVerilog() override { return "%f$ferror(%l, %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     int instrCount() const override { return widthInstrs() * 64; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
@@ -1613,7 +1554,6 @@ public:
     ASTGEN_MEMBERS_AstFOpen;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     string verilogKwd() const override { return "$fopen"; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
@@ -1636,7 +1576,6 @@ public:
     ASTGEN_MEMBERS_AstFOpenMcd;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     string verilogKwd() const override { return "$fopen"; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
@@ -1668,7 +1607,6 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: makes output
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -1691,7 +1629,6 @@ public:
     bool isPure() override { return false; }
     bool isOutputter() override { return true; }
     bool isUnlikely() const override { return true; }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstFScanF final : public AstNodeExpr {
@@ -1717,7 +1654,6 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: makes output
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* samep) const override {
         return text() == VN_DBG_AS(samep, FScanF)->text();
     }
@@ -1747,7 +1683,6 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: makes output
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -1770,7 +1705,6 @@ public:
     bool isPure() override { return false; }
     bool isOutputter() override { return true; }
     bool isUnlikely() const override { return true; }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -1786,7 +1720,6 @@ public:
     string emitVerilog() override { return "$falling_gclk(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -1805,7 +1738,6 @@ public:
     string emitVerilog() override { return "$fell(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -1824,7 +1756,6 @@ public:
     string emitVerilog() override { return "$future_gclk(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -1842,7 +1773,6 @@ public:
     ASTGEN_MEMBERS_AstGatePin;
     string emitVerilog() override { return "%l"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstGetInitialRandomSeed final : public AstNodeExpr {
     // Verilog $get_initial_random_seed()
@@ -1854,7 +1784,6 @@ public:
     ASTGEN_MEMBERS_AstGetInitialRandomSeed;
     string emitVerilog() override { return "$get_initial_random_seed()"; }
     string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return true; }
     bool isPure() override { return true; }
@@ -1890,7 +1819,6 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool isMultiCycleSva() const override { return m_isFollowedBy || !m_isOverlapped; }
     bool isOverlapped() const { return m_isOverlapped; }
@@ -1909,7 +1837,6 @@ public:
     ASTGEN_MEMBERS_AstInside;
     string emitVerilog() override { return "%l inside { %r }"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }  // NA
 };
 class AstInsideRange final : public AstNodeExpr {
     // @astgen op1 := lhsp : AstNodeExpr
@@ -1923,7 +1850,6 @@ public:
     ASTGEN_MEMBERS_AstInsideRange;
     string emitVerilog() override { return "[%l:%r]"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }  // NA
     // Create AstAnd(AstGte(...), AstLte(...))
     AstNodeExpr* newAndFromInside(AstNodeExpr* exprp, AstNodeExpr* lhsp, AstNodeExpr* rhsp);
 };
@@ -1948,7 +1874,6 @@ public:
     }
     string emitVerilog() override { return name(); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     int instrCount() const override { return widthInstrs(); }
     string name() const override VL_MT_STABLE { return m_name; }  // * = Var name
     void name(const string& name) override { m_name = name; }
@@ -1968,7 +1893,6 @@ public:
     ASTGEN_MEMBERS_AstMatchMasked;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { return "VL_MATCHMASKED_%lq(%lw, %li, %ri)"; }
-    bool cleanOut() const override { return true; }
     static uint32_t fold(const V3Number& lhs, AstVar* matchVarp);
 };
 class AstMatches final : public AstNodeExpr {
@@ -1984,7 +1908,6 @@ public:
     ASTGEN_MEMBERS_AstMatches;
     string emitVerilog() override { return "%l matches %r"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstMemberRef final : public AstNodeExpr {
@@ -2011,7 +1934,6 @@ public:
     void access(const VAccess& flag) { m_access = flag; }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isPure() override { return fromp()->isPure(); }
     bool sameNode(const AstNode* samep) const override;
     int instrCount() const override { return widthInstrs(); }
@@ -2030,7 +1952,6 @@ public:
     ASTGEN_MEMBERS_AstNewCopy;
     string emitVerilog() override { return "new"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     int instrCount() const override { return widthInstrs(); }
 };
@@ -2048,7 +1969,6 @@ public:
     ASTGEN_MEMBERS_AstNewDynamic;
     string emitVerilog() override { return "new"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     int instrCount() const override { return widthInstrs(); }
 };
@@ -2072,7 +1992,6 @@ public:
     ASTGEN_MEMBERS_AstPExpr;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
 };
 class AstParseHolder final : public AstNodeExpr {
@@ -2084,7 +2003,6 @@ public:
     ASTGEN_MEMBERS_AstParseHolder;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstParseRef final : public AstNodeExpr {
     // A reference to a variable, function or task
@@ -2113,7 +2031,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstPast final : public AstNodeExpr {
     // Verilog $past
@@ -2141,7 +2058,6 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* samep) const override {
         return m_propertyTiming == VN_DBG_AS(samep, Past)->m_propertyTiming;
@@ -2164,7 +2080,6 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     AstNodeDType* getChildDTypep() const override { return childDTypep(); }
     AstNodeDType* subDTypep() const VL_MT_STABLE { return dtypep() ? dtypep() : childDTypep(); }
@@ -2177,7 +2092,6 @@ public:
     ASTGEN_MEMBERS_AstPatternStar;
     string emitVerilog() override { return ".*"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstPatternVar final : public AstNodeExpr {
@@ -2190,7 +2104,6 @@ public:
     ASTGEN_MEMBERS_AstPatternVar;
     string emitVerilog() override { return ".%k"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* samep) const override {
         return m_name == VN_DBG_AS(samep, PatternVar)->m_name;
     }
@@ -2217,7 +2130,6 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { V3ERROR_NA_RETURN(0); }
     bool isStrong() const { return m_isStrong; }
     bool isMultiCycleSva() const override { return true; }
@@ -2260,7 +2172,6 @@ public:
         if (isWide()) return "VL_RANDOM_%nq(%nw, %P)";
         return "VL_RANDOM_%nq()";
     }
-    bool cleanOut() const override { return false; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return !seedp(); }
@@ -2286,7 +2197,6 @@ public:
         return isWide() ? "VL_RANDOM_RNG_%nq(__Vm_rng, %nw, %P)"  //
                         : "VL_RANDOM_RNG_%nq(__Vm_rng)";
     }
-    bool cleanOut() const override { return false; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isSystemFunc() const override { return true; }
@@ -2305,7 +2215,6 @@ public:
     string emitVerilog() override { return "$rising_gclk(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -2324,7 +2233,6 @@ public:
     string emitVerilog() override { return "$rose(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -2347,7 +2255,6 @@ public:
     ASTGEN_MEMBERS_AstSClocked;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
 };
 class AstSConsRep final : public AstNodeExpr {
     // Consecutive repetition [*N], [*N:M], [*N:$], [+], [*] (IEEE 1800-2023 16.9.2)
@@ -2391,7 +2298,6 @@ public:
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { V3ERROR_NA_RETURN(0); }
     bool sameNode(const AstNode* samep) const override {  // LCOV_EXCL_LINE
         return m_unbounded == VN_DBG_AS(samep, SConsRep)->m_unbounded;  // LCOV_EXCL_LINE
@@ -2422,7 +2328,6 @@ public:
     ASTGEN_MEMBERS_AstSExpr;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool isMultiCycleSva() const override { return true; }
 };
@@ -2451,7 +2356,6 @@ public:
     string verilogKwd() const override { return "$sformatarg"; }
     string emitVerilog() override { return "%l"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     const char* broken() const override {
         BROKEN_RTN(!VN_IS(backp(), SFormatF) && firstAbovep());  // In list under SFormatF
         BROKEN_RTN(formatAttr().isEnum() != static_cast<bool>(namep()));
@@ -2541,7 +2445,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
     bool isSystemFunc() const override { return true; }
 };
 class AstSGotoRep final : public AstNodeExpr {
@@ -2572,7 +2475,6 @@ public:
     ASTGEN_MEMBERS_AstSGotoRep;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     bool isMultiCycleSva() const override { return true; }
 };
 class AstSNonConsRep final : public AstNodeExpr {
@@ -2603,7 +2505,6 @@ public:
     ASTGEN_MEMBERS_AstSNonConsRep;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     bool isMultiCycleSva() const override { return true; }
 };
 class AstSScanF final : public AstNodeExpr {
@@ -2630,7 +2531,6 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: has 'visual' ordering
     bool isOutputter() override { return true; }  // SPECIAL: makes output
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* samep) const override {
         const AstSScanF* const asamep = VN_DBG_AS(samep, SScanF);
         return text() == asamep->text() && timeunit() == asamep->timeunit();
@@ -2658,7 +2558,6 @@ public:
     string emitVerilog() override { return "$sampled(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return 0; }
     bool sameNode(const AstNode* samep) const override {
         return m_internal == VN_DBG_AS(samep, Sampled)->m_internal;
@@ -2690,7 +2589,6 @@ public:
     bool isPure() override { return false; }  // Unknown until substituted
     std::string emitVerilog() final override { V3ERROR_NA_RETURN(""); }
     std::string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const final override { V3ERROR_NA_RETURN(true); }
 };
 class AstScopeName final : public AstNodeExpr {
     // For display %m and DPI context imports
@@ -2721,7 +2619,6 @@ public:
     }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
     // ACCESSORS
@@ -2757,7 +2654,6 @@ public:
     string emitVerilog() override { return "$stable(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -2778,7 +2674,6 @@ public:
     bool isPure() override { return false; }
     bool isOutputter() override { return true; }
     bool isUnlikely() const override { return true; }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstSteady final : public AstNodeExpr {
@@ -2793,7 +2688,6 @@ public:
     string emitVerilog() override { return "$steady_gclk(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
@@ -2820,10 +2714,6 @@ public:
     AstMemberDType* memberp() const { return m_memberp; }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override {
-        // Not a union
-        return VN_IS(m_memberp->parentp(), StructDType);
-    }
     bool isPure() override { return fromp()->isPure(); }
     bool sameNode(const AstNode* samep) const override {
         const AstStructSel* const sp = VN_DBG_AS(samep, StructSel);
@@ -2848,7 +2738,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstSystemF final : public AstNodeExpr {
     // $system used as function
@@ -2868,7 +2757,6 @@ public:
     bool isPure() override { return false; }
     bool isOutputter() override { return true; }
     bool isUnlikely() const override { return true; }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isSystemFunc() const override { return true; }
 };
@@ -2885,7 +2773,6 @@ public:
     ASTGEN_MEMBERS_AstTaggedExpr;
     string emitVerilog() override { return "tagged %k"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* samep) const override {
         return m_name == VN_DBG_AS(samep, TaggedExpr)->m_name;
     }
@@ -2904,7 +2791,6 @@ public:
     ASTGEN_MEMBERS_AstTaggedPattern;
     string emitVerilog() override { return "tagged %k"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
     bool sameNode(const AstNode* samep) const override {
         return m_name == VN_DBG_AS(samep, TaggedPattern)->m_name;
     }
@@ -2929,7 +2815,6 @@ public:
     bool isPredictOptimizable() const override { return false; }
     // but isPure() true
     bool isSystemFunc() const override { return true; }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstThisRef final : public AstNodeExpr {
@@ -2948,7 +2833,6 @@ public:
     string emitC() override { return "this"; }
     string emitVerilog() override { return "this"; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
-    bool cleanOut() const override { return true; }
     AstNodeDType* getChildDTypep() const override { return childDTypep(); }
 };
 class AstTimePrecision final : public AstNodeExpr {
@@ -2962,7 +2846,6 @@ public:
     string emitVerilog() override { return "$timeprecision"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
@@ -2979,7 +2862,6 @@ public:
     string emitVerilog() override { return "$timeunit"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
@@ -2998,7 +2880,6 @@ public:
     void dumpJson(std::ostream& str) const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* samep) const override {
         return m_indices == VN_DBG_AS(samep, Triggered)->m_indices;
     }
@@ -3015,7 +2896,6 @@ public:
     ASTGEN_MEMBERS_AstUnbounded;
     string emitVerilog() override { return "$"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstUnlinkedRef final : public AstNodeExpr {
     // As-of-yet unlinkable Ref
@@ -3034,7 +2914,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 class AstUntil final : public AstNodeExpr {
     // The until property expression
@@ -3061,7 +2940,6 @@ public:
     string verilogKwd() const override {
         return (isStrong() ? "s_" : string()) + "until" + (isOverlapping() ? "_with" : "");
     }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
     bool isMultiCycleSva() const override { return true; }
@@ -3089,7 +2967,6 @@ public:
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return !outp(); }
     bool isSystemFunc() const override { return true; }
-    bool cleanOut() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstWithParse final : public AstNodeExpr {
@@ -3121,7 +2998,6 @@ public:
 
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(true); }
 };
 
 // === AstNodeBiop ===
@@ -3141,9 +3017,6 @@ public:
     string emitVerilog() override { return "bufif(%r,%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Lclean || Rclean
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }  // Lclean || Rclean
-    bool cleanOut() const override { V3ERROR_NA_RETURN(""); }  // Lclean || Rclean
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
 };
 class AstCastDynamic final : public AstNodeBiop {
     // Verilog $cast used as a function
@@ -3165,9 +3038,6 @@ public:
     }
     string emitVerilog() override { return "%f$cast(%r, %l)"; }
     string emitC() override { return "VL_DYNAMIC_CAST(%r, %l)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return widthInstrs() * 20; }
     bool isPure() override { return false; }
@@ -3198,9 +3068,6 @@ public:
         return m_ignoreCase ? "VL_CMP_NN(%li,%ri,true)" : "VL_CMP_NN(%li,%ri,false)";
     }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool ignoreCase() const { return m_ignoreCase; }
 };
 class AstConcat final : public AstNodeBiop {
@@ -3221,9 +3088,6 @@ public:
     }
     string emitC() override { return "VL_CONCAT_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(concat %l %r)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 2; }
 };
 class AstConcatN final : public AstNodeBiop {
@@ -3239,9 +3103,6 @@ public:
         out.opConcatN(lhs, rhs);
     }
     string emitC() override { return "VL_CONCATN_NNN(%li, %ri)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -3260,9 +3121,6 @@ public:
     string emitC() override { return "VL_DIV_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvudiv %l %r)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
 };
 class AstDivD final : public AstNodeBiop {
@@ -3278,9 +3136,6 @@ public:
     string emitVerilog() override { return "%k(%l %f/ %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "/"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL_DIV; }
     bool doubleFlavor() const override { return true; }
 };
@@ -3299,9 +3154,6 @@ public:
     string emitC() override { return "VL_DIVS_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvsdiv %l %r)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
     bool signedFlavor() const override { return true; }
 };
@@ -3336,9 +3188,6 @@ public:
             return "==";
         }
     }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstFGetS final : public AstNodeBiop {
     // @astgen alias op1 := strgp
@@ -3355,9 +3204,6 @@ public:
         return strgp()->dtypep()->basicp()->isString() ? "VL_FGETS_NI(%li, %ri)"
                                                        : "VL_FGETS_%nqX%rq(%lw, %P, &(%li), %ri)";
     }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return widthInstrs() * 64; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
@@ -3377,9 +3223,6 @@ public:
     string emitC() override {
         return "(%li ? (ungetc(%ri, VL_CVT_I_FP(%li)) >= 0 ? 0 : -1) : -1)";
     }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return widthInstrs() * 64; }
     bool isPredictOptimizable() const override { return false; }
@@ -3402,9 +3245,6 @@ public:
     string emitVerilog() override { return "%k(%l.getc(%r))"; }
     string emitC() override { return "VL_GETC_N(%li,%ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstGetcRefN final : public AstNodeBiop {
     // Verilog string[#] on the left-hand-side of assignment
@@ -3419,9 +3259,6 @@ public:
     string emitVerilog() override { return "%k%l[%r]"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstGt final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3438,9 +3275,6 @@ public:
     string emitC() override { return "VL_GT_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvugt %l %r))"; }
     string emitSimpleOperator() override { return ">"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstGtD final : public AstNodeBiop {
 public:
@@ -3455,9 +3289,6 @@ public:
     string emitVerilog() override { return "%k(%l %f> %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -3474,9 +3305,6 @@ public:
     string emitVerilog() override { return "%k(%l %f> %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -3495,9 +3323,6 @@ public:
     string emitC() override { return "VL_GTS_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvsgt %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool signedFlavor() const override { return true; }
 };
 class AstGte final : public AstNodeBiop {
@@ -3515,9 +3340,6 @@ public:
     string emitC() override { return "VL_GTE_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvuge %l %r))"; }
     string emitSimpleOperator() override { return ">="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstGteD final : public AstNodeBiop {
 public:
@@ -3532,9 +3354,6 @@ public:
     string emitVerilog() override { return "%k(%l %f>= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -3551,9 +3370,6 @@ public:
     string emitVerilog() override { return "%k(%l %f>= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return ">="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -3572,9 +3388,6 @@ public:
     string emitC() override { return "VL_GTES_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvsge %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool signedFlavor() const override { return true; }
 };
 class AstLogAnd final : public AstNodeBiop {
@@ -3592,9 +3405,6 @@ public:
     string emitC() override { return "VL_LOGAND_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvand %l %r)"; }
     string emitSimpleOperator() override { return "&&"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstLogIf final : public AstNodeBiop {
@@ -3612,9 +3422,6 @@ public:
     string emitC() override { return "VL_LOGIF_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (=> (__Vbool %l) (__Vbool %r)))"; }
     string emitSimpleOperator() override { return "->"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstLogOr final : public AstNodeBiop {
@@ -3632,9 +3439,6 @@ public:
     string emitC() override { return "VL_LOGOR_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvor %l %r)"; }
     string emitSimpleOperator() override { return "||"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstLt final : public AstNodeBiop {
@@ -3652,9 +3456,6 @@ public:
     string emitC() override { return "VL_LT_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvult %l %r))"; }
     string emitSimpleOperator() override { return "<"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstLtD final : public AstNodeBiop {
 public:
@@ -3669,9 +3470,6 @@ public:
     string emitVerilog() override { return "%k(%l %f< %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -3688,9 +3486,6 @@ public:
     string emitVerilog() override { return "%k(%l %f< %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -3709,9 +3504,6 @@ public:
     string emitC() override { return "VL_LTS_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvslt %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool signedFlavor() const override { return true; }
 };
 class AstLte final : public AstNodeBiop {
@@ -3729,9 +3521,6 @@ public:
     string emitC() override { return "VL_LTE_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvule %l %r))"; }
     string emitSimpleOperator() override { return "<="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstLteD final : public AstNodeBiop {
 public:
@@ -3746,9 +3535,6 @@ public:
     string emitVerilog() override { return "%k(%l %f<= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -3765,9 +3551,6 @@ public:
     string emitVerilog() override { return "%k(%l %f<= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "<="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -3786,9 +3569,6 @@ public:
     string emitC() override { return "VL_LTES_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (bvsle %l %r))"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool signedFlavor() const override { return true; }
 };
 class AstModDiv final : public AstNodeBiop {
@@ -3806,9 +3586,6 @@ public:
     string emitC() override { return "VL_MODDIV_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvurem %l %r)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
 };
 class AstModDivS final : public AstNodeBiop {
@@ -3826,9 +3603,6 @@ public:
     string emitC() override { return "VL_MODDIVS_%nq%lq%rq(%lw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvsmod %l %r)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_DIV; }
     bool signedFlavor() const override { return true; }
 };
@@ -3859,9 +3633,6 @@ public:
             return "!=";
         }
     }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstPow final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -3877,9 +3648,6 @@ public:
     string emitVerilog() override { return "%k(%l %f** %r)"; }
     string emitC() override { return "VL_POW_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
 };
 class AstPowD final : public AstNodeBiop {
@@ -3894,9 +3662,6 @@ public:
     }
     string emitVerilog() override { return "%k(%l %f** %r)"; }
     string emitC() override { return "pow(%li,%ri)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL_DIV * 5; }
     bool doubleFlavor() const override { return true; }
 };
@@ -3914,9 +3679,6 @@ public:
     string emitVerilog() override { return "%k(%l %f** %r)"; }
     string emitC() override { return "VL_POWSS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri, 1,1)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
     bool signedFlavor() const override { return true; }
 };
@@ -3934,9 +3696,6 @@ public:
     string emitVerilog() override { return "%k(%l %f** %r)"; }
     string emitC() override { return "VL_POWSS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri, 1,0)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
     bool signedFlavor() const override { return true; }
 };
@@ -3954,9 +3713,6 @@ public:
     string emitVerilog() override { return "%k(%l %f** %r)"; }
     string emitC() override { return "VL_POWSS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri, 0,1)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL * 10; }
     bool signedFlavor() const override { return true; }
 };
@@ -3992,9 +3748,6 @@ public:
     string emitSMT() const override {
         return "((_ repeat " + cvtToStr(width() / lhsp()->width()) + ") %l)";
     }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 2; }
 };
 class AstReplicateN final : public AstNodeBiop {
@@ -4010,9 +3763,6 @@ public:
     }
     string emitVerilog() override { return "%f{%r{%k%l}}"; }
     string emitC() override { return "VL_REPLICATEN_NN%rq(%li, %ri)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 2; }
     bool stringFlavor() const override { return true; }
 };
@@ -4035,9 +3785,6 @@ public:
     string emitVerilog() override { return "%k(%l %fand %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     bool isMultiCycleSva() const override { return true; }
     bool sameNode(const AstNode* samep) const override {  // LCOV_EXCL_LINE
@@ -4061,9 +3808,6 @@ public:
     string emitVerilog() override { return "%k(%l %fintersect %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     // LCOV_EXCL_STOP
     bool isMultiCycleSva() const override { return true; }
@@ -4083,9 +3827,6 @@ public:
     string emitVerilog() override { return "%k(%l %for %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
     bool isMultiCycleSva() const override { return true; }
 };
@@ -4104,9 +3845,6 @@ public:
     string emitVerilog() override { return "%k(%l %fthroughout %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     // LCOV_EXCL_STOP
     bool isMultiCycleSva() const override { return true; }
 };
@@ -4125,9 +3863,6 @@ public:
     string emitVerilog() override { return "%k(%l %fwithin %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     // LCOV_EXCL_STOP
     bool isMultiCycleSva() const override { return true; }
 };
@@ -4172,9 +3907,6 @@ public:
                                  : "VL_SEL_%nq%lq%rqI(%lw, %P, %li, %ri, %nw)";
     }
     string emitSMT() const override { return "((_ extract %t %r) %l)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool sameNode(const AstNode* otherp) const override {
         return widthConst() == VN_DBG_AS(otherp, Sel)->widthConst();
     }
@@ -4216,9 +3948,6 @@ public:
     string emitSimpleOperator() override {
         return (rhsp()->isWide() || rhsp()->isQuad()) ? "" : "<<";
     }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
 };
 class AstShiftLOvr final : public AstNodeBiop {
     // Like ShiftL but checks for an over shift and returns zeros
@@ -4245,9 +3974,6 @@ public:
     string emitVerilog() override { return "%k(%l %f<< %r)"; }
     string emitC() override { return "VL_SHIFTL_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
 };
 class AstShiftR final : public AstNodeBiop {
     // @astgen makeDfgVertex
@@ -4274,9 +4000,6 @@ public:
     string emitSimpleOperator() override {
         return (rhsp()->isWide() || rhsp()->isQuad()) ? "" : ">>";
     }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstShiftROvr final : public AstNodeBiop {
     // Like ShiftR but checks for an over shift and returns zeros
@@ -4303,9 +4026,6 @@ public:
     string emitVerilog() override { return "%k(%l %f>> %r)"; }
     string emitC() override { return "VL_SHIFTR_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstShiftRS final : public AstNodeBiop {
     // Shift right with sign extension, >>> operator
@@ -4330,9 +4050,6 @@ public:
     string emitSMT() const override { return "(bvashr %l %r)"; }
     string emitC() override { return "VL_SHIFTRS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool signedFlavor() const override { return true; }
 };
 class AstShiftRSOvr final : public AstNodeBiop {
@@ -4360,9 +4077,6 @@ public:
     string emitVerilog() override { return "%k(%l %f>>> %r)"; }
     string emitC() override { return "VL_SHIFTRS_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool signedFlavor() const override { return true; }
 };
 class AstSub final : public AstNodeBiop {
@@ -4380,9 +4094,6 @@ public:
     string emitC() override { return "VL_SUB_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvsub %l %r)"; }
     string emitSimpleOperator() override { return "-"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
 };
 class AstSubD final : public AstNodeBiop {
 public:
@@ -4397,9 +4108,6 @@ public:
     string emitVerilog() override { return "%k(%l %f- %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "-"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -4414,9 +4122,6 @@ public:
     void numberOperate(V3Number&, const V3Number&, const V3Number&) override { V3ERROR_NA; }
     string emitVerilog() override { return "%f$urandom_range(%l, %r)"; }
     string emitC() override { return "VL_URANDOM_RANGE_%nq(%li, %ri)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }
@@ -4442,9 +4147,6 @@ public:
     string emitC() override { return "VL_EQ_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(__Vbv (= %l %r))"; }
     string emitSimpleOperator() override { return "=="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstEqCase final : public AstNodeBiCom {
     // @astgen makeDfgVertex
@@ -4461,9 +4163,6 @@ public:
     string emitVerilog() override { return "%k(%l %f=== %r)"; }
     string emitC() override { return "VL_EQ_%lq(%lW, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return "=="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstEqD final : public AstNodeBiCom {
 public:
@@ -4478,9 +4177,6 @@ public:
     string emitVerilog() override { return "%k(%l %f== %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "=="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -4497,9 +4193,6 @@ public:
     string emitVerilog() override { return "%k(%l %f== %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "=="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -4515,9 +4208,6 @@ public:
     string emitVerilog() override { return "%k(%l %f== %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "=="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
 };
 class AstLogEq final : public AstNodeBiCom {
@@ -4535,9 +4225,6 @@ public:
     string emitC() override { return "VL_LOGEQ_%nq%lq%rq(%nw,%lw,%rw, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvxnor %l %r)"; }
     string emitSimpleOperator() override { return "<->"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() + INSTR_COUNT_BRANCH; }
 };
 class AstNeq final : public AstNodeBiCom {
@@ -4556,9 +4243,6 @@ public:
     string emitC() override { return "VL_NEQ_%lq(%lW, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return "!="; }
     string emitSMT() const override { return "(__Vbv (not (= %l %r)))"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstNeqCase final : public AstNodeBiCom {
     // @astgen makeDfgVertex
@@ -4575,9 +4259,6 @@ public:
     string emitVerilog() override { return "%k(%l %f!== %r)"; }
     string emitC() override { return "VL_NEQ_%lq(%lW, %P, %li, %ri)"; }
     string emitSimpleOperator() override { return "!="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
 };
 class AstNeqD final : public AstNodeBiCom {
 public:
@@ -4592,9 +4273,6 @@ public:
     string emitVerilog() override { return "%k(%l %f!= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "!="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -4611,9 +4289,6 @@ public:
     string emitVerilog() override { return "%k(%l %f!= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "!="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
     bool stringFlavor() const override { return true; }
 };
@@ -4629,9 +4304,6 @@ public:
     string emitVerilog() override { return "%k(%l %f!= %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "!="; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_STR; }
 };
 
@@ -4651,9 +4323,6 @@ public:
     string emitC() override { return "VL_ADD_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvadd %l %r)"; }
     string emitSimpleOperator() override { return "+"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
 };
 class AstAddD final : public AstNodeBiComAsv {
 public:
@@ -4668,9 +4337,6 @@ public:
     string emitVerilog() override { return "%k(%l %f+ %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "+"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -4689,9 +4355,6 @@ public:
     string emitC() override { return "VL_AND_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvand %l %r)"; }
     string emitSimpleOperator() override { return "&"; }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     const char* widthMismatch() const override VL_MT_STABLE;
 };
 class AstMul final : public AstNodeBiComAsv {
@@ -4709,9 +4372,6 @@ public:
     string emitC() override { return "VL_MUL_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvmul %l %r)"; }
     string emitSimpleOperator() override { return "*"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
 };
 class AstMulD final : public AstNodeBiComAsv {
@@ -4727,9 +4387,6 @@ public:
     string emitVerilog() override { return "%k(%l %f* %r)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "*"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -4749,9 +4406,6 @@ public:
     string emitSMT() const override { return "(bvmul %l %r)"; }
     string emitSimpleOperator() override { return ""; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * INSTR_COUNT_INT_MUL; }
     bool signedFlavor() const override { return true; }
 };
@@ -4770,9 +4424,6 @@ public:
     string emitC() override { return "VL_OR_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvor %l %r)"; }
     string emitSimpleOperator() override { return "|"; }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     const char* widthMismatch() const override VL_MT_STABLE;
 };
 class AstXor final : public AstNodeBiComAsv {
@@ -4790,9 +4441,6 @@ public:
     string emitC() override { return "VL_XOR_%lq(%lW, %P, %li, %ri)"; }
     string emitSMT() const override { return "(bvxor %l %r)"; }
     string emitSimpleOperator() override { return "^"; }
-    bool cleanOut() const override { return false; }  // Lclean && Rclean
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     const char* widthMismatch() const override VL_MT_STABLE;
 };
 
@@ -4846,9 +4494,6 @@ public:
     string emitVerilog() override { return "%k(%l%f[%r])"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Special cased
     string emitSMT() const override { return "(select %l %r)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
     bool isGateOptimizable() const override { return true; }
     bool isPredictOptimizable() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
@@ -4866,9 +4511,6 @@ public:
     string emitVerilog() override { return "%k(%l%f[%r])"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Special cased
     string emitSMT() const override { return "(select %l %r)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
     bool isGateOptimizable() const override { return !isLValue(); }  // Writes can insert
     bool isPredictOptimizable() const override { return false; }
     // Writing a missing element creates it
@@ -4888,9 +4530,6 @@ public:
     void numberOperate(V3Number&, const V3Number&, const V3Number&) override { V3ERROR_NA; }
     string emitVerilog() override { return "%k(%l%f[%r])"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Special cased
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
     bool isGateOptimizable() const override { return true; }
     bool isPredictOptimizable() const override { return false; }
     int instrCount() const override { return widthInstrs(); }
@@ -4912,9 +4551,6 @@ public:
     void numberOperate(V3Number&, const V3Number&, const V3Number&) override { V3ERROR_NA; }
     string emitVerilog() override { return m_fromBack ? "%k(%l%f[$ - %r])" : "%k(%l%f[%r])"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Special cased
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
     bool isGateOptimizable() const override { return !isLValue(); }  // Writes can insert
     bool isPredictOptimizable() const override { return false; }
     // Writing one past the end appends
@@ -4936,9 +4572,6 @@ public:
     void numberOperate(V3Number&, const V3Number&, const V3Number&) override { V3ERROR_NA; }
     string emitVerilog() override { return "%k(%l%f[%r])"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Special cased
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
     bool isGateOptimizable() const override { return !isLValue(); }  // Writes can insert
     bool isPredictOptimizable() const override { return false; }
     // Writing a missing element creates it
@@ -4957,9 +4590,6 @@ public:
     void numberOperate(V3Number&, const V3Number&, const V3Number&) override { V3ERROR_NA; }
     string emitVerilog() override { return "%k(%l%f[%r])"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Special cased
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 
@@ -4976,9 +4606,6 @@ public:
         out.opStreamL(lhs, rhs);
     }
     string emitC() override { return "VL_STREAML_%nq%lq%rq(%lw, %P, %li, %ri)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 2; }
 };
 class AstStreamR final : public AstNodeStream {
@@ -4993,9 +4620,6 @@ public:
         out.opAssign(lhs);
     }
     string emitC() override { return isWide() ? "VL_ASSIGN_W(%nw, %P, %li)" : "%li"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return false; }
     int instrCount() const override { return widthInstrs() * 2; }
 };
 
@@ -5292,11 +4916,6 @@ public:
     }
     string emitVerilog() override { return "%f$countbits(%l, %r, %f, %o)"; }
     string emitC() override { return ""; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
-    bool cleanThs() const override { return true; }
-    bool cleanFhs() const override { return true; }
     bool isSystemFunc() const override { return true; }
     int instrCount() const override { return widthInstrs() * 16; }
 };
@@ -5311,7 +4930,6 @@ public:
     ASTGEN_MEMBERS_AstInferredDisable;
     string emitVerilog() override { return "%f$inferred_disable"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isSystemFunc() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
@@ -5326,7 +4944,6 @@ public:
     ASTGEN_MEMBERS_AstTime;
     string emitVerilog() override { return "%f$time"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isSystemFunc() const override { return true; }
@@ -5350,7 +4967,6 @@ public:
     ASTGEN_MEMBERS_AstTimeD;
     string emitVerilog() override { return "%f$realtime"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     bool isGateOptimizable() const override { return false; }
     bool isPredictOptimizable() const override { return false; }
     bool isSystemFunc() const override { return true; }
@@ -5381,10 +4997,6 @@ public:
     string emitVerilog() override { return "%k(%l %f? %r %k: %t)"; }
     string emitC() override { return "VL_COND_%nq%lq%rq%tq(%nw, %P, %li, %ri, %ti)"; }
     string emitSMT() const override { return "(ite (__Vbool %l) %r %t)"; }
-    bool cleanOut() const override { return false; }  // clean if e1 & e2 clean
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return false; }
-    bool cleanThs() const override { return false; }  // Propagates up
     int instrCount() const override { return INSTR_COUNT_BRANCH; }
 };
 class AstPutcN final : public AstNodeTriop {
@@ -5403,10 +5015,6 @@ public:
     string emitVerilog() override { return "%k(%l.putc(%r,%t))"; }
     string emitC() override { return "VL_PUTC_N(%li,%ri,%ti)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
-    bool cleanThs() const override { return true; }
 };
 class AstSliceSel final : public AstNodeTriop {
     // Multiple array element extraction
@@ -5427,10 +5035,6 @@ public:
     }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }  // Removed before EmitC
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
-    bool cleanRhs() const override { return true; }
-    bool cleanThs() const override { return true; }
     bool sameNode(const AstNode*) const override { return true; }
     int instrCount() const override { return 10; }  // Removed before matters
     // For widthConst()/loConst etc, see declRange().elements() and other VNumRange methods
@@ -5453,10 +5057,6 @@ public:
     string emitVerilog() override { return "%k(%l.substr(%r,%t))"; }
     string emitC() override { return "VL_SUBSTR_N(%li,%ri,%ti)"; }
     string emitSimpleOperator() override { return ""; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
-    bool cleanRhs() const override { return true; }
-    bool cleanThs() const override { return true; }
 };
 
 // === AstNodeDistTriop ===
@@ -5526,8 +5126,6 @@ public:
         }
         V3ERROR_NA_RETURN("");
     }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     FmtType fmtType() const { return m_fmtType; }
 };
 class AstBitsToRealD final : public AstNodeUniop {
@@ -5540,8 +5138,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opBitsToRealD(lhs); }
     string emitVerilog() override { return "%f$bitstoreal(%l)"; }
     string emitC() override { return "VL_CVT_D_Q(%li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }  // Eliminated before matters
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5569,8 +5165,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opAssign(lhs); }
     string emitVerilog() override { return "%f$_CAST(%l)"; }
     string emitC() override { return "VL_CAST_%nq%lq(%nw,%lw, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     bool sameNode(const AstNode* samep) const override {
         return size() == VN_DBG_AS(samep, CCast)->size();
     }
@@ -5589,8 +5183,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opCLog2(lhs); }
     string emitVerilog() override { return "%f$clog2(%l)"; }
     string emitC() override { return "VL_CLOG2_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 16; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5607,8 +5199,6 @@ public:
     }
     string emitVerilog() override { return "(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
     int instrCount() const override { return 0; }
 };
 class AstCountOnes final : public AstNodeUniop {
@@ -5623,8 +5213,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opCountOnes(lhs); }
     string emitVerilog() override { return "%f$countones(%l)"; }
     string emitC() override { return "VL_COUNTONES_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 16; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5639,8 +5227,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opCvtPackString(lhs); }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
 class AstExtend final : public AstNodeUniop {
@@ -5661,8 +5247,6 @@ public:
     string emitSMT() const override {
         return "((_ zero_extend " + cvtToStr(width() - lhsp()->width()) + ") %l)";
     }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return 0; }
 };
 class AstExtendS final : public AstNodeUniop {
@@ -5685,8 +5269,6 @@ public:
     string emitSMT() const override {
         return "((_ sign_extend " + cvtToStr(width() - lhsp()->width()) + ") %l)";
     }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return 0; }
 };
 class AstFEof final : public AstNodeUniop {
@@ -5701,8 +5283,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { V3ERROR_NA; }
     string emitVerilog() override { return "%f$feof(%l)"; }
     string emitC() override { return "(%li ? feof(VL_CVT_I_FP(%li)) : true)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 16; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
@@ -5722,8 +5302,6 @@ public:
     string emitVerilog() override { return "%f$fgetc(%l)"; }
     // Non-existent filehandle returns EOF
     string emitC() override { return "(%li ? fgetc(VL_CVT_I_FP(%li)) : -1)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 64; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }  // SPECIAL: $display has 'visual' ordering
@@ -5742,8 +5320,6 @@ public:
     string emitVerilog() override { return "%f$itor($signed(%l))"; }
     string emitC() override { return "VL_ISTOR_D_%lq(%lw, %li)"; }
     bool emitCheckMaxWords() override { return true; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5758,8 +5334,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opIToRD(lhs); }
     string emitVerilog() override { return "%f$itor(%l)"; }
     string emitC() override { return "VL_ITOR_D_%lq(%lw, %li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5777,8 +5351,6 @@ public:
     }
     string emitVerilog() override { return "%f$isunbounded(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
 };
 class AstIsUnknown final : public AstNodeUniop {
@@ -5792,8 +5364,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opIsUnknown(lhs); }
     string emitVerilog() override { return "%f$isunknown(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
     bool isSystemFunc() const override { return true; }
 };
 class AstLenN final : public AstNodeUniop {
@@ -5807,8 +5377,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opLenN(lhs); }
     string emitVerilog() override { return "%f(%l).len()"; }
     string emitC() override { return "VL_LEN_IN(%li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstLogNot final : public AstNodeUniop {
     // @astgen makeDfgVertex
@@ -5827,8 +5395,6 @@ public:
     string emitC() override { return "VL_LOGNOT_%nq%lq(%nw,%lw, %P, %li)"; }
     string emitSMT() const override { return "(__Vbv (not (__Vbool %l)))"; }
     string emitSimpleOperator() override { return "!"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     bool fromProperty() const { return m_fromProperty; }
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
@@ -5844,8 +5410,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opMostSetBitP1(lhs); }
     string emitVerilog() override { return "%f$mostsetbitp1(%l)"; }
     string emitC() override { return "VL_MOSTSETBITP1_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 16; }
 };
 class AstNToI final : public AstNodeUniop {
@@ -5859,8 +5423,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opNToI(lhs); }
     string emitVerilog() override { return "'(%l)"; }
     string emitC() override { return "VL_NTOI_%nq(%nw, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstNegate final : public AstNodeUniop {
     // @astgen makeDfgVertex
@@ -5875,8 +5437,6 @@ public:
     string emitC() override { return "VL_NEGATE_%lq(%lW, %P, %li)"; }
     string emitSMT() const override { return "(bvneg %l)"; }
     string emitSimpleOperator() override { return "-"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
 };
 class AstNegateD final : public AstNodeUniop {
 public:
@@ -5889,8 +5449,6 @@ public:
     string emitVerilog() override { return "%f(- %l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { return "-"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool doubleFlavor() const override { return true; }
 };
@@ -5907,8 +5465,6 @@ public:
     string emitC() override { return "VL_NOT_%lq(%lW, %P, %li)"; }
     string emitSMT() const override { return "(bvnot %l)"; }
     string emitSimpleOperator() override { return "~"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
     const char* widthMismatch() const override VL_MT_STABLE;
 };
 class AstNullCheck final : public AstNodeUniop {
@@ -5924,8 +5480,6 @@ public:
     string emitVerilog() override { return "%l"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     bool sameNode(const AstNode* samep) const override { return fileline() == samep->fileline(); }
 };
 class AstOneHot final : public AstNodeUniop {
@@ -5940,8 +5494,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opOneHot(lhs); }
     string emitVerilog() override { return "%f$onehot(%l)"; }
     string emitC() override { return "VL_ONEHOT_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 4; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5957,8 +5509,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opOneHot0(lhs); }
     string emitVerilog() override { return "%f$onehot0(%l)"; }
     string emitC() override { return "VL_ONEHOT0_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return widthInstrs() * 3; }
     bool isSystemFunc() const override { return true; }
 };
@@ -5975,8 +5525,6 @@ public:
     string emitVerilog() override { return "%k(%l--)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
-    bool cleanLhs() const override { V3ERROR_NA_RETURN(false); }
 };
 class AstPostInc final : public AstNodeUniop {
     // Post-increment/add
@@ -5991,8 +5539,6 @@ public:
     string emitVerilog() override { return "%k(%l++)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
-    bool cleanLhs() const override { V3ERROR_NA_RETURN(false); }
 };
 class AstPreDec final : public AstNodeUniop {
     // Pre-decrement/subtract
@@ -6007,8 +5553,6 @@ public:
     string emitVerilog() override { return "%k(--%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
-    bool cleanLhs() const override { V3ERROR_NA_RETURN(false); }
 };
 class AstPreInc final : public AstNodeUniop {
     // Pre-increment/add
@@ -6023,8 +5567,6 @@ public:
     string emitVerilog() override { return "%k(++%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
     string emitSimpleOperator() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { V3ERROR_NA_RETURN(false); }
-    bool cleanLhs() const override { V3ERROR_NA_RETURN(false); }
 };
 class AstRToIRoundS final : public AstNodeUniop {
     // Convert real to integer, with arbitrary sized output (not just "integer" format)
@@ -6039,8 +5581,6 @@ public:
     string emitC() override {
         return isWide() ? "VL_RTOIROUND_%nq_D(%nw, %P, %li)" : "VL_RTOIROUND_%nq_D(%li)";
     }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
@@ -6055,8 +5595,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opRToIS(lhs); }
     string emitVerilog() override { return "%f$rtoi(%l)"; }
     string emitC() override { return "VL_RTOI_I_D(%li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }  // Eliminated before matters
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
@@ -6070,8 +5608,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opRealToBits(lhs); }
     string emitVerilog() override { return "%f$realtobits(%l)"; }
     string emitC() override { return "VL_CVT_Q_D(%li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }  // Eliminated before matters
     int instrCount() const override { return INSTR_COUNT_DBL; }
     bool isSystemFunc() const override { return true; }
 };
@@ -6086,8 +5622,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opRedAnd(lhs); }
     string emitVerilog() override { return "%f(& %l)"; }
     string emitC() override { return "VL_REDAND_%nq%lq(%lw, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstRedOr final : public AstNodeUniop {
     // @astgen makeDfgVertex
@@ -6100,8 +5634,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opRedOr(lhs); }
     string emitVerilog() override { return "%f(| %l)"; }
     string emitC() override { return "VL_REDOR_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstRedXor final : public AstNodeUniop {
     // @astgen makeDfgVertex
@@ -6114,11 +5646,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opRedXor(lhs); }
     string emitVerilog() override { return "%f(^ %l)"; }
     string emitC() override { return "VL_REDXOR_%lq(%lW, %P, %li)"; }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override {
-        const int w = lhsp()->width();
-        return (w != 1 && w != 2 && w != 4 && w != 8 && w != 16);
-    }
     int instrCount() const override { return 1 + V3Number::log2b(width()); }
 };
 class AstResizeLValue final : public AstNodeUniop {
@@ -6131,8 +5658,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { V3ERROR_NA; }
     string emitVerilog() override { return "%l"; }
     string emitC() final override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
     int instrCount() const override { return 0; }
 };
 class AstSigned final : public AstNodeUniop {
@@ -6150,8 +5675,6 @@ public:
     }
     string emitVerilog() override { return "%f$signed(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }  // Eliminated before matters
     int instrCount() const override { return 0; }
     bool isSystemFunc() const override { return true; }
 };
@@ -6165,8 +5688,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { V3ERROR_NA; }
     string emitVerilog() override { return "%l"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }
     void dump(std::ostream& str = std::cout) const override;
     void dumpJson(std::ostream& str = std::cout) const override;
     VTimescale timeunit() const { return m_timeunit; }
@@ -6183,8 +5704,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opToLowerN(lhs); }
     string emitVerilog() override { return "%l.tolower()"; }
     string emitC() override { return "VL_TOLOWER_NN(%li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstToStringN final : public AstNodeUniop {
 public:
@@ -6198,8 +5717,6 @@ public:
     string emitC() override {
         return isWide() ? "VL_TO_STRING_W(%nw, %li)" : "VL_TO_STRING_DEREF(%li)";
     }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstToUpperN final : public AstNodeUniop {
     // string.toupper()
@@ -6212,8 +5729,6 @@ public:
     void numberOperate(V3Number& out, const V3Number& lhs) override { out.opToUpperN(lhs); }
     string emitVerilog() override { return "%l.toupper()"; }
     string emitC() override { return "VL_TOUPPER_NN(%li)"; }
-    bool cleanOut() const override { return true; }
-    bool cleanLhs() const override { return true; }
 };
 class AstUnsigned final : public AstNodeUniop {
     // $unsigned(lhs)
@@ -6230,8 +5745,6 @@ public:
     }
     string emitVerilog() override { return "%f$unsigned(%l)"; }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return false; }
-    bool cleanLhs() const override { return false; }  // Eliminated before matters
     int instrCount() const override { return 0; }
     bool isSystemFunc() const override { return true; }
 };
@@ -6462,7 +5975,6 @@ public:
     int instrCount() const override;
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
 };
 class AstVarXRef final : public AstNodeVarRef {
     // A VarRef to something in another module before AstScope.
@@ -6496,7 +6008,6 @@ public:
     void readOnlyModport(const bool flag) { m_readOnlyModport = flag; }
     string emitVerilog() override { V3ERROR_NA_RETURN(""); }
     string emitC() override { V3ERROR_NA_RETURN(""); }
-    bool cleanOut() const override { return true; }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode* samep) const override {
         const AstVarXRef* asamep = VN_DBG_AS(samep, VarXRef);

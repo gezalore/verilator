@@ -62,7 +62,6 @@ public:
     void dump(std::ostream& str) const override;
     virtual AstNodeAssign* cloneType(AstNodeExpr* lhsp, AstNodeExpr* rhsp) = 0;
     bool hasDType() const override VL_MT_SAFE { return true; }
-    virtual bool cleanRhs() const { return true; }
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     string verilogKwd() const override { return "="; }
@@ -687,7 +686,6 @@ public:
     bool isOutputter() override { return true; }
     bool isPredictOptimizable() const override { return false; }
     bool isPure() override { return false; }
-    virtual bool cleanOut() const { return true; }
     bool sameNode(const AstNode* samep) const override {
         return ctlType() == VN_DBG_AS(samep, DumpCtl)->ctlType();
     }
@@ -1245,7 +1243,6 @@ public:
     bool isPredictOptimizable() const override { return true; }
     bool isPure() override { return true; }
     bool isOutputter() override { return false; }
-    virtual bool cleanOut() const { return false; }
     int instrCount() const override { return INSTR_COUNT_PLI; }
     bool sameNode(const AstNode* /*samep*/) const override { return true; }
 };
