@@ -518,9 +518,6 @@ public:
     virtual bool cleanLhs() const = 0;
     virtual bool sizeMattersLhs() const = 0;  // True if output result depends on lhs size
     virtual bool doubleFlavor() const { return false; }  // D flavor of nodes with both flavors?
-    // Signed flavor of nodes with both flavors?
-    virtual bool signedFlavor() const { return false; }
-    virtual bool stringFlavor() const { return false; }  // N flavor of nodes with both flavors?
     int instrCount() const override { return widthInstrs(); }
     bool sameNode(const AstNode*) const override { return true; }
     bool isPure() override;
@@ -5908,7 +5905,6 @@ public:
         return false;  // Because the EXTEND operator self-casts
     }
     int instrCount() const override { return 0; }
-    bool signedFlavor() const override { return true; }
 };
 class AstFEof final : public AstNodeUniop {
 public:
