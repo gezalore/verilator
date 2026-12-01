@@ -55,10 +55,10 @@ module t;
   end
   always @(posedge clk) if (cyc != 0) `checkh(o_xor, {crc[7:6], crc[1:0]} ^ crc[3:0]);
 
-  // Selects in the sensitivity list
+  // Selects in the sensitivity list, which are not whole variables
   wire [7:0] s = crc[15:8];
   logic [3:0] o_sel;
-  always @(s[3:0] or s[7]) o_sel = s[3:0] ^ {4{s[7]}};  // Converted
+  always @(s[3:0] or s[7]) o_sel = s[3:0] ^ {4{s[7]}};  // Not converted
   always @(posedge clk) if (cyc != 0) `checkh(o_sel, crc[11:8] ^ {4{crc[15]}});
 
   // Constants in the sensitivity list
@@ -67,12 +67,12 @@ module t;
   always @(a or 1'b0 or LOCAL) o_const = ~a;  // Converted
   always @(posedge clk) if (cyc != 0) `checkh(o_const, ~crc[3:0]);
 
-  // Elements of an unpacked array in the sensitivity list
+  // Elements of an unpacked array in the sensitivity list, which are not whole variables
   logic [3:0] m[2];
   assign m[0] = crc[19:16];
   assign m[1] = crc[23:20];
   logic [3:0] o_elem;
-  always @(m[0] or m[1]) o_elem = m[0] + m[1];  // Converted
+  always @(m[0] or m[1]) o_elem = m[0] + m[1];  // Not converted
   always @(posedge clk) if (cyc != 0) `checkh(o_elem, crc[19:16] + crc[23:20]);
 
   // Reads a constant table outside its sensitivity list
@@ -120,10 +120,21 @@ module t;
     `checkh(o_inc_func, 1'b1);
   end
 
-  // Waits for an event to be triggered, which is not a value change
+  // Does not read its sensitivity list
+  bit rst;
+  time t_rst;
+  always @(rst) t_rst = $time;  // Not converted
+  initial begin
+    #1 rst = 1'b1;
+    #1 `checkh(t_rst, 1);
+    #1 rst = 1'b0;
+    #1 `checkh(t_rst, 3);
+  end
+
+  // Waits on an event, which is not a value change
   event ev;
   time t_ev;
-  always @(ev) t_ev = $time;  // Not converted
+  always @(ev) if (ev.triggered) t_ev = $time;  // Not converted
   initial begin
     #1 ->ev;
     #1 `checkh(t_ev, 1);
@@ -216,5 +227,41 @@ module t;
     o_display = i;
   end
   always @(posedge clk) `checkh(o_display, i);
+
+  // Reads a variable not in the list, that it might not have written
+  bit acc_clr;
+  int acc_inc;
+  int acc;
+  always @(acc_clr or acc_inc) begin  // Not converted
+    if (acc_clr) acc = 0;
+    acc = acc + acc_inc;
+  end
+  int acc_exp;
+  always @(posedge clk) begin
+    `checkh(acc, acc_exp);
+    acc_clr <= crc[8];
+    acc_inc <= int'(crc[15:12]);
+    if (crc[8] != acc_clr || int'(crc[15:12]) != acc_inc) begin
+      acc_exp <= (crc[8] ? 0 : acc_exp) + int'(crc[15:12]);
+    end
+  end
+
+  // A latch, reading the value it holds
+  bit lat_en;
+  bit [7:0] lat_d;
+  bit [7:0] lat_q;
+  bit [7:0] lat_qn = 8'hff;  // The block first runs on the first change of its list
+  always @(lat_en or lat_d) begin  // Not converted
+    if (lat_en) lat_q = lat_d;
+    lat_qn = ~lat_q;
+  end
+  bit [7:0] lat_q_exp;
+  always @(posedge clk) begin
+    `checkh(lat_q, lat_q_exp);
+    `checkh(lat_qn, ~lat_q_exp);
+    lat_en <= crc[16];
+    lat_d <= crc[31:24];
+    if (crc[16]) lat_q_exp <= crc[31:24];
+  end
 
 endmodule
