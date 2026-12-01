@@ -29,6 +29,27 @@ module t (
 
   cg_ev cg_ev_inst = new;
 
+  // Static instances in a task and in a class, sampled like cg_inst
+  covergroup cg_task @(posedge clk);
+    cp_data: coverpoint data {
+      bins zero = {2'b00}; bins one = {2'b01}; bins two = {2'b10}; bins three = {2'b11};
+    }
+  endgroup
+
+  task static_task;
+    static cg_task cg_task_inst = new;
+  endtask
+
+  covergroup cg_class @(posedge clk);
+    cp_data: coverpoint data {
+      bins zero = {2'b00}; bins one = {2'b01}; bins two = {2'b10}; bins three = {2'b11};
+    }
+  endgroup
+
+  class Holder;
+    static cg_class inst = new;
+  endclass
+
   int cyc = 0;
 
   always @(posedge clk) begin
@@ -43,6 +64,8 @@ module t (
       2: data <= 2'b10;
       3: data <= 2'b11;
       4: begin
+        // Referenced, or Holder would be removed as unused
+        if (Holder::inst == null) $stop;
         $write("*-* All Finished *-*\n");
         $finish;
       end

@@ -19,6 +19,8 @@
 //              Generate member variable for VerilatedCoverpoint
 //              Generate initialization in constructor
 //              Generate sample code in sample() method
+//      For each static instance of a covergroup with a clocking event:
+//          Add 'always @(event) instance.sample();'
 //
 //*************************************************************************
 
@@ -4396,7 +4398,7 @@ class FunctionalCoverageVisitor final : public VNVisitor {
     void installEmbeddedEventFork(AstSenTree* eventp,
                                   const std::vector<AstNodeAssign*>& constructps) {
         // IEEE 1800-2023 19.3 samples coverpoints whenever their clocking event occurs. A
-        // per-instance event cannot use V3Active's static sensitivity path, so spawn
+        // per-instance event cannot use a static 'always @(event)', so spawn
         // 'fork forever begin @(event); cg.sample(); end join_none' after each construction.
         for (AstNodeAssign* const constructp : constructps) {
             FileLine* const fl = constructp->fileline();
@@ -4692,7 +4694,6 @@ class FunctionalCoverageVisitor final : public VNVisitor {
             bool hasUnsupportedEvent = false;
             for (AstNode* const itemp : nodep->memberspList()) {
                 if (AstCovergroup* const cgp = VN_CAST(itemp, Covergroup)) {
-                    // Store the event in the global map for V3Active to retrieve later
                     // V3LinkParse only creates this sentinel AstCovergroup node when a clocking
                     // event exists, so cgp->eventp() is always non-null here.
                     UASSERT_OBJ(cgp->eventp(), cgp,
@@ -4714,9 +4715,6 @@ class FunctionalCoverageVisitor final : public VNVisitor {
                         VL_DO_DANGLING(pushDeletep(cgp->unlinkFrBack()), cgp);
                         continue;
                     }
-                    // V3Active handles events that do not depend on an enclosing instance.
-                    UINFO(4, "Keeping covergroup event node for V3Active: " << nodep->name());
-                    continue;
                 }
             }
 
@@ -4817,6 +4815,89 @@ public:
 };
 
 //######################################################################
+// Sample each static covergroup instance on its clocking event (IEEE 1800-2023 19.3). Adds
+// 'always @(event) instance.sample();' to the module, interface or package declaring it.
+
+class CovergroupSampleVisitor final : public VNVisitor {
+    // NODE STATE
+    //  AstClass::user1p()  -> AstSenTree*.  Clocking event of the covergroup, owned by its
+    //                                       sentinel
+    //  AstClass::user2p()  -> AstFunc*.     sample() function of the covergroup
+    //  AstVar::user1()     -> bool.         Member of a covergroup
+    const VNUser1InUse m_inuser1;
+    const VNUser2InUse m_inuser2;
+
+    // STATE
+    AstNodeModule* m_modp = nullptr;  // Current module, interface or package
+    AstClass* m_classp = nullptr;  // Current class
+
+    // VISITORS
+    void visit(AstNodeModule* nodep) override {
+        VL_RESTORER(m_modp);
+        m_modp = nodep;
+        iterateChildren(nodep);
+    }
+    void visit(AstClass* nodep) override {
+        VL_RESTORER(m_classp);
+        m_classp = nodep;
+        iterateChildren(nodep);
+    }
+    void visit(AstVar* nodep) override {
+        if (!nodep->lifetime().isStatic()) return;
+        const AstClassRefDType* const dtypep = VN_CAST(nodep->dtypep(), ClassRefDType);
+        if (!dtypep) return;
+        const AstClass* const classp = dtypep->classp();
+        AstSenTree* const eventp = VN_AS(classp->user1p(), SenTree);
+        if (!eventp) return;
+        // A static class member is referenced through its class
+        const auto newInstanceRefp = [&](FileLine* flp) {
+            AstVarRef* const refp = new AstVarRef{flp, nodep, VAccess::READ};
+            refp->classOrPackagep(m_classp);
+            return refp;
+        };
+        // Select covergroup members referenced by the event through this instance
+        AstSenTree* const sentreep = eventp->cloneTree(false);
+        sentreep->foreach([&](AstVarRef* refp) {
+            if (!refp->varp()->user1()) return;
+            FileLine* const flp = refp->fileline();
+            refp->replaceWith(new AstMemberRef{flp, newInstanceRefp(flp), refp->varp()});
+            VL_DO_DANGLING(pushDeletep(refp), refp);
+        });
+        FileLine* const flp = nodep->fileline();
+        AstMethodCall* const callp
+            = new AstMethodCall{flp, newInstanceRefp(flp), "sample", nullptr};
+        callp->taskp(VN_AS(classp->user2p(), Func));
+        callp->dtypeSetVoid();
+        m_modp->addStmtsp(new AstAlways{flp, VAlwaysKwd::ALWAYS, sentreep, callp->makeStmt()});
+    }
+    void visit(AstNode* nodep) override { iterateChildren(nodep); }
+
+public:
+    // CONSTRUCTORS
+    explicit CovergroupSampleVisitor(AstNetlist* nodep) {
+        std::vector<AstCovergroup*> sentinelps;
+        nodep->foreach([&](AstClass* classp) {
+            if (!classp->isCovergroup()) return;
+            for (AstNode* const itemp : classp->memberspList()) {
+                if (AstVar* const varp = VN_CAST(itemp, Var)) varp->user1(true);
+                AstFunc* const funcp = VN_CAST(itemp, Func);
+                if (funcp && funcp->isCovergroupSample()) classp->user2p(funcp);
+                // Remaining sentinels hold events that do not depend on an enclosing instance
+                if (AstCovergroup* const cgp = VN_CAST(itemp, Covergroup)) {
+                    classp->user1p(cgp->eventp());
+                    sentinelps.push_back(cgp);
+                }
+            }
+        });
+        iterate(nodep);
+        for (AstCovergroup* const cgp : sentinelps) {
+            VL_DO_DANGLING(pushDeletep(cgp->unlinkFrBack()), cgp);
+        }
+    }
+    ~CovergroupSampleVisitor() override = default;
+};
+
+//######################################################################
 // Functional coverage class functions
 
 void V3Covergroup::covergroup(AstNetlist* nodep) {
@@ -4825,6 +4906,7 @@ void V3Covergroup::covergroup(AstNetlist* nodep) {
     if (!validVisitor.valid()) V3Error::abortIfErrors();
     {  // Destruct before checking
         FunctionalCoverageVisitor{nodep, validVisitor.mergeableTypeOptions()};
+        CovergroupSampleVisitor{nodep};
     }
     V3Global::dumpCheckGlobalTree("coveragefunc", 0, dumpTreeEitherLevel() >= 3);
 }

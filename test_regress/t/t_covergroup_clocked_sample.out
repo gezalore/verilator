@@ -2,7 +2,15 @@ t.cg.cp_data.one: 1
 t.cg.cp_data.three: 1
 t.cg.cp_data.two: 1
 t.cg.cp_data.zero: 2
+t.cg_class.cp_data.one: 1
+t.cg_class.cp_data.three: 1
+t.cg_class.cp_data.two: 1
+t.cg_class.cp_data.zero: 2
 t.cg_ev.cp_data.one: 1
 t.cg_ev.cp_data.three: 0
 t.cg_ev.cp_data.two: 1
 t.cg_ev.cp_data.zero: 0
+t.cg_task.cp_data.one: 1
+t.cg_task.cp_data.three: 1
+t.cg_task.cp_data.two: 1
+t.cg_task.cp_data.zero: 2
