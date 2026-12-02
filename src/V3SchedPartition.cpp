@@ -115,17 +115,12 @@ class SchedGraphBuilder final {
     // NODE STATE
     // AstVarScope::user1p() -> SchedVarVertex
     // AstSenItem::user1p() -> SchedSenVertex
-    // AstVarScope::user2() -> bool: Read of this AstVarScope triggers this logic.
-    //                         Used only for hybrid logic.
     const VNUser1InUse m_user1InUse;
-    const VNUser2InUse m_user2InUse;
 
     // STATE
     V3Graph* const m_graphp = new V3Graph;  // The dataflow graph being built
     // The vertices associated with a unique AstSenItem
     std::unordered_map<VNRef<AstSenItem>, SchedSenVertex*> m_senVertices;
-    // Predicate for whether a read of the given variable triggers this block
-    std::function<bool(AstVarScope*)> m_readTriggersThisLogic;
     // The DPI export trigger variable, if any
     AstVarScope* const m_dpiExportTriggerp = v3Global.rootp()->dpiExportTriggerp();
 
@@ -189,13 +184,11 @@ class SchedGraphBuilder final {
             });
         }
 
-        // Add edges based on references
-        V3Sched::util::VarScopeSet forceReadEdgeIgnores;
-        V3Sched::util::collectForceReadEdgeIgnores(nodep, forceReadEdgeIgnores);
-        nodep->foreach([this, logicVtxp, &forceReadEdgeIgnores](const AstVarRef* vrefp) {
+        // Add edges based on references. Only reads of its implicit sensitivities trigger the
+        // logic. Clocked logic has none. Those of hybrid logic exclude its explicit ones.
+        nodep->foreach([this, logicVtxp, &process](const AstVarRef* vrefp) {
             AstVarScope* const vscp = vrefp->varScopep();
-            if (vrefp->access().isReadOrRW() && m_readTriggersThisLogic(vscp)
-                && !forceReadEdgeIgnores.count(vscp)) {
+            if (vrefp->access().isReadOrRW() && process.m_implicitSen.count(vscp)) {
                 new V3GraphEdge{m_graphp, getVarVertex(vscp), logicVtxp, 10};
             }
             if (vrefp->access().isWriteOrRW() && !vrefp->varp()->ignoreSchedWrite()) {
@@ -231,24 +224,11 @@ class SchedGraphBuilder final {
                     UASSERT_OBJ(senTreep->hasClocked(), procp, "Should be clocked");
                     continue;
                 }
-                // Mark explicit sensitivities as not triggering this logic
-                if (senTreep->hasHybrid()) {
-                    AstNode::user2ClearTree();
-                    senTreep->foreach([](const AstVarRef* refp) {  //
-                        refp->varScopep()->user2(true);
-                    });
-                }
                 visitLogic(process);
             }
         };
-        // Clocked logic is never triggered by reads
-        m_readTriggersThisLogic = [](AstVarScope*) { return false; };
         iter(clockedLogic);
-        // Combinational logic is always triggered by reads
-        m_readTriggersThisLogic = [](AstVarScope*) { return true; };
         iter(combinationalLogic);
-        // Hybrid logic is triggered by all reads, except for reads of the explicit sensitivities
-        m_readTriggersThisLogic = [](AstVarScope* vscp) { return !vscp->user2(); };
         iter(hybridLogic);
     }
 

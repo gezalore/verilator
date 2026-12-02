@@ -224,6 +224,50 @@ void splitCheck(AstCFunc* const ofuncp) {
     if (subFuncp) splitCheckFinishSubFunc(ofuncp, subFuncp, argVscps);
 }
 
+// Variables a process reads but also computes itself, due to 'force' and 'release' statements in
+// it, so it must not be sensitive to them. These are the force vectors (VlForceVec) it writes,
+// and the variables it writes that are the original value of a force read of such a vector,
+// e.g. 'x = VlForceVec::read(x, x__VforceVec)' for a 'release x'.
+static std::unordered_set<const AstVarScope*>
+collectForceReadEdgeIgnores(const AstNodeProcedure* nodep) {
+    std::unordered_set<const AstVarScope*> result;
+    std::unordered_set<const AstVarScope*> writtenForceVecs;
+    std::unordered_set<const AstVarScope*> writtenVars;
+
+    nodep->foreach([&](const AstVarRef* refp) {
+        AstVarScope* const vscp = refp->varScopep();
+        if (!refp->access().isWriteOrRW()) return;
+        if (!refp->varp()->ignoreSchedWrite()) writtenVars.emplace(vscp);
+        const AstCDType* const dtypep = VN_CAST(vscp->dtypep()->skipRefp(), CDType);
+        if (!dtypep || dtypep->name() != "VlForceVec") return;
+        writtenForceVecs.emplace(vscp);
+        if (!refp->varp()->ignoreSchedWrite()) result.emplace(vscp);
+    });
+
+    if (writtenForceVecs.empty() || writtenVars.empty()) return result;
+
+    nodep->foreach([&](const AstCMethodHard* callp) {
+        const VCMethod method = callp->method();
+        if (method != VCMethod::FORCE_READ && method != VCMethod::FORCE_READ_INDEX
+            && method != VCMethod::FORCE_READ_SEL) {
+            return;
+        }
+
+        const AstVarRef* const fromRefp = VN_CAST(callp->fromp(), VarRef);
+        if (!fromRefp || !writtenForceVecs.count(fromRefp->varScopep())) return;
+
+        // readSel has the variable width before the original value
+        AstNode* const origp
+            = method == VCMethod::FORCE_READ_SEL ? callp->pinsp()->nextp() : callp->pinsp();
+        if (!origp) return;
+        origp->foreach([&](const AstVarRef* refp) {
+            AstVarScope* const vscp = refp->varScopep();
+            if (refp->access().isReadOrRW() && writtenVars.count(vscp)) result.emplace(vscp);
+        });
+    });
+    return result;
+}
+
 std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp) {
     std::unordered_set<const AstVarScope*> implicitSensitivities;
     const AstAlways* const alwaysp = VN_CAST(procp, Always);
@@ -252,9 +296,9 @@ std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProce
         implicitSensitivities.insert(liveps.begin(), liveps.end());
     }
     // Reads through forced values the process computes itself do not trigger it either
-    VarScopeSet forceReadEdgeIgnores;
-    collectForceReadEdgeIgnores(procp, forceReadEdgeIgnores);
-    for (const AstVarScope* const vscp : forceReadEdgeIgnores) implicitSensitivities.erase(vscp);
+    for (const AstVarScope* const vscp : collectForceReadEdgeIgnores(procp)) {
+        implicitSensitivities.erase(vscp);
+    }
     return implicitSensitivities;
 }
 

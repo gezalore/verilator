@@ -36,51 +36,6 @@ class SenExprBuilder;
 namespace V3Sched {
 
 namespace util {
-using VarScopeSet = std::unordered_set<const AstVarScope*>;
-
-inline bool isVlForceVec(const AstVarScope* vscp) {
-    const AstCDType* const dtypep = VN_CAST(vscp->dtypep()->skipRefp(), CDType);
-    return dtypep && dtypep->name() == "VlForceVec";
-}
-
-inline bool isForceReadMethod(VCMethod method) {
-    return method == VCMethod::FORCE_READ || method == VCMethod::FORCE_READ_INDEX
-           || method == VCMethod::FORCE_READ_SEL;
-}
-
-inline void collectForceReadEdgeIgnores(const AstNodeProcedure* nodep, VarScopeSet& out) {
-    VarScopeSet writtenForceVecs;
-    VarScopeSet writtenVars;
-
-    nodep->foreach([&](const AstVarRef* refp) {
-        AstVarScope* const vscp = refp->varScopep();
-        if (!refp->access().isWriteOrRW()) return;
-        if (!refp->varp()->ignoreSchedWrite()) writtenVars.emplace(vscp);
-        if (!isVlForceVec(vscp)) return;
-        writtenForceVecs.emplace(vscp);
-        if (!refp->varp()->ignoreSchedWrite()) out.emplace(vscp);
-    });
-
-    if (writtenForceVecs.empty() || writtenVars.empty()) return;
-
-    nodep->foreach([&](const AstCMethodHard* callp) {
-        if (!isForceReadMethod(callp->method())) return;
-
-        const AstVarRef* const fromRefp = VN_CAST(callp->fromp(), VarRef);
-        if (!fromRefp || !writtenForceVecs.count(fromRefp->varScopep())) return;
-
-        // readSel has the variable width before the original value
-        AstNode* const origp = callp->method() == VCMethod::FORCE_READ_SEL
-                                   ? callp->pinsp()->nextp()
-                                   : callp->pinsp();
-        if (!origp) return;
-        origp->foreach([&](const AstVarRef* refp) {
-            AstVarScope* const vscp = refp->varScopep();
-            if (refp->access().isReadOrRW() && writtenVars.count(vscp)) out.emplace(vscp);
-        });
-    });
-}
-
 // Compute the implicit sensitivities of the given combinational process
 std::unordered_set<const AstVarScope*> computeImplicitSensitivities(AstNodeProcedure* procp);
 }  // namespace util
