@@ -7,11 +7,11 @@
 # SPDX-FileCopyrightText: 2026 Wilson Snyder
 # SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
 
-test.top_filename = "t/t_var_ref_port.v"
-
 import vltest_bootstrap
 
 test.scenarios('vlt')
+
+test.top_filename = "t/t_var_ref_port.v"
 
 test.compile(verilator_flags2=['--binary', '-fno-inline'])
 
