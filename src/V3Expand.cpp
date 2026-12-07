@@ -231,7 +231,9 @@ class ExpandVisitor final : public VNVisitor {
     }
 
     // Return expression indexing the word that contains 'lsbp' + the given word offset
-    static uint32_t newWordIndex(uint32_t lsb, uint32_t wordOffset = 0) { return lsb + wordOffset; }
+    static uint32_t newWordIndex(uint32_t lsb, uint32_t wordOffset = 0) {
+        return lsb + wordOffset;
+    }
 
     // Return word of fromp that contains word indexp + the given word offset.
     static AstNodeExpr* newWordSelWord(FileLine* flp, AstNodeExpr* fromp, uint32_t index,
@@ -488,8 +490,8 @@ class ExpandVisitor final : public VNVisitor {
             if (nodep->isQuad() && !lowwordp->isQuad()) {
                 lowwordp = new AstCCast{nfl, lowwordp, nodep};
             }
-            AstNodeExpr* const lowp
-                = new AstShiftR{nfl, lowwordp, new AstConst{nfl, newSelBitBit(lsb)}, nodep->width()};
+            AstNodeExpr* const lowp = new AstShiftR{
+                nfl, lowwordp, new AstConst{nfl, newSelBitBit(lsb)}, nodep->width()};
             // If > 1 bit, we might be crossing the word boundary
             AstNodeExpr* midp = nullptr;
             if (nodep->widthConst() > 1) {
