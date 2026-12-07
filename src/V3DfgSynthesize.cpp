@@ -644,7 +644,7 @@ class AstToDfgSynthesize final {
     // METHODS
 
     // Dump current graph for debugging ...
-    void debugDump(const char* name) { // LCOV_EXCL_START
+    void debugDump(const char* name) {  // LCOV_EXCL_START
         // If we have the debugged logic, compute the vertices feeding its outputs
         if (VL_UNLIKELY(m_debugLogicp)) {
             std::vector<const DfgVertex*> outputs;
@@ -664,7 +664,7 @@ class AstToDfgSynthesize final {
                 });
             }
         }
-    } // LCOV_EXCL_STOP
+    }  // LCOV_EXCL_STOP
 
     // Allocate a new non-variable vertex, add it to the currently synthesized logic
     template <typename Vertex, typename... Args>
