@@ -908,10 +908,9 @@ void schedule(AstNetlist* netlistp) {
         for (LogicByScope* lbs : logic) addTriggerIndices(*lbs, trigKit, false);
 
         const bool isNba = name == "nba";
-        AstCFunc* const funcp
-            = V3Order::order(logic, trigKit, trigVscp, cgRefBindings, name,
-                             isNba && v3Global.opt.mtasks(), false,
-                             isNba ? externalAndInitTriggers : externalTriggers);
+        AstCFunc* const funcp = V3Order::order(logic, trigKit, trigVscp, cgRefBindings, name,
+                                               isNba && v3Global.opt.mtasks(), false,
+                                               isNba ? externalAndInitTriggers : externalTriggers);
 
         return {trigVscp, funcp};
     };
