@@ -968,8 +968,7 @@ class V3DfgPeephole final : public DfgVisitor {
                 // chain over the other operand of the nested operation, which might reduce.
                 if (!extrap && nFromp->width() <= VL_QUADSIZE && wSelp->lsb() >= nSelp->lsb()
                     && wSelp->lsb() - nSelp->lsb() + nFromp->width() <= wFromp->width()
-                    && hasAlignedChainPartner(vtxp, nFromp, wFromp,
-                                              wSelp->lsb() - nSelp->lsb())) {
+                    && hasAlignedChainPartner(vtxp, nFromp, wFromp, wSelp->lsb() - nSelp->lsb())) {
                     APPLYING(PUSH_BITWISE_THROUGH_UNALIGNED_SEL) {
                         FileLine* const flp = vtxp->fileline();
                         const uint32_t offset = wSelp->lsb() - nSelp->lsb();
