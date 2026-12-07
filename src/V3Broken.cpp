@@ -328,7 +328,8 @@ private:
         processEnter(nodep);
         processAndIterate(nodep->condp());
         if (v3Global.assertDTypesResolved()) {
-            UASSERT_OBJ(nodep->condp()->widthMin() == 1, nodep->condp(), "If condition is not a one bit value");
+            UASSERT_OBJ(nodep->condp()->widthMin() == 1, nodep->condp(),
+                        "If condition is not a one bit value");
         }
         if (AstNode* const thensp = nodep->thensp()) {
             pushLocalScope();
