@@ -172,7 +172,7 @@ AstMatchMasked::AstMatchMasked(FileLine* fl, AstNodeExpr* lhsp, AstVarScope* mat
 
 AstVarRef::AstVarRef(FileLine* fl, AstVar* varp, const VAccess& access)
     : ASTGEN_SUPER_VarRef(fl, varp, access) {
-    UASSERT_OBJ(varp, this, "Require non-null varp"); // Can be unlinked later though
+    UASSERT_OBJ(varp, this, "Require non-null varp");  // Can be unlinked later though
 }
 AstVarRef::AstVarRef(FileLine* fl, AstNodeModule* pkgp, AstVar* varp, const VAccess& access)
     : AstVarRef{fl, varp, access} {

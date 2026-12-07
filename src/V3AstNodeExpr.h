@@ -6366,7 +6366,9 @@ public:
         , m_namep{other.m_namep ? std::make_unique<std::string>(*other.m_namep) : nullptr} {}
     ASTGEN_MEMBERS_AstVarRef;
     inline string name() const override;  // * = Var name
-    void name(const string& name) override { m_namep = name.empty() ? nullptr : std::make_unique<std::string>(name); }
+    void name(const string& name) override {
+        m_namep = name.empty() ? nullptr : std::make_unique<std::string>(name);
+    }
     void dump(std::ostream& str) const override;
     void dumpJson(std::ostream& str) const override;
     const char* broken() const override;
